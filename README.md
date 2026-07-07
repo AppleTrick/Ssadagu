@@ -1,47 +1,90 @@
 # 싸다구 (SSADAGU)
 
-신뢰 기반 중고거래 플랫폼입니다. 동네 인증과 계좌 인증을 통해 거래 상대를 검증하고, AI 자연어 검색과 실시간 채팅으로 편리한 거래 경험을 제공합니다.
+> "검은 맥북 프로 100만원 이하 미개봉" — 말하듯이 검색하는, 신뢰 기반 중고거래 플랫폼
 
-🔗 **배포 주소**: [https://ssadagu.changhee.dev](https://ssadagu.changhee.dev)
+🔗 **직접 써보기**: [https://ssadagu.changhee.dev](https://ssadagu.changhee.dev)
 
-## 프로젝트 소개
+<!-- TODO: 메인 화면 / AI 검색 결과 / 채팅 화면 스크린샷 또는 데모 GIF 2~3장 -->
 
-기존 중고거래 앱은 이메일/소셜 로그인만으로 누구나 계정을 만들 수 있어 사기 거래에 취약하다는 문제가 있었습니다. 싸다구는 가입 → 동네 인증 → 계좌 인증 → 생체 인증의 4단계 검증을 거치게 함으로써, "실제 거주자이고 실명이 확인된 사람"과만 거래할 수 있는 환경을 만들었습니다.
+## 어떤 문제를 풀었나요?
 
-## 핵심 구현 기능
+### 1. "분명히 올라와 있는 물건인데, 검색하면 안 나온다"
 
-- **4단계 신뢰 인증 시스템**: JWT 로그인 → 동네 인증(위치 기반) → 계좌 인증(1원 송금으로 실명 확인) → 생체 인증(Face ID/지문)으로 이어지는 단계별 인증을 구현했습니다. 사용자 상태(`UNVERIFIED` → `VERIFIED` → `ACTIVE`)에 따라 채팅·거래 가능 범위를 제한합니다.
-- **AI 자연어 검색**: "검은 맥북 프로 100만원 이하 미개봉"처럼 입력하면 LLM이 브랜드·제품명·색상·가격·상태를 자동 추출해 단일 쿼리로 결과를 반환하도록 구현했습니다. 기존 6단계 검색 로직(텍스트 LIKE 검색 → 브랜드/색상/가격 필터 → 결과 병합)을 1단계로 단순화했습니다.
-- **실시간 채팅**: STOMP WebSocket으로 구매자·판매자 간 1:1 채팅을 구현했습니다. 메시지 발송 시 채팅방 정보(마지막 메시지, 안 읽은 수)를 함께 갱신하고, 채팅방 구독자와 양측 개인 채널로 동시에 브로드캐스트합니다.
-- **모바일 네이티브 연동**: React Native(Expo) 앱이 WebView로 Next.js 웹을 호스팅하는 구조에서, 생체 인증처럼 네이티브 API만 가능한 기능을 웹-네이티브 메시지 브릿지로 연결했습니다.
-- **FSD 기반 프론트엔드 아키텍처**: `app → views → widgets → features → entities → shared`의 단방향 의존 구조로 기능 단위 응집도를 높였습니다.
+중고거래에서는 같은 물건도 부르는 이름이 제각각입니다. 판매자는 **"MacBook Pro 미드나이트"** 라고 올리고, 구매자는 **"검정 맥북"** 이라고 검색합니다. 검색이 실패하면 그 거래는 그냥 사라집니다.
+
+실제로 측정해봤습니다. 같은 상품을 표현만 바꿔 검색한 18개 검색어 중, 기존 키워드(LIKE) 검색이 찾아낸 것은 **0건**이었습니다.
+
+싸다구는 LLM이 검색 문장에서 브랜드·제품명·색상·가격·상태를 추출해 단일 쿼리로 변환합니다.
+
+```
+"검은 맥북 프로 100만원 이하 미개봉"
+ → { brand: "Apple", product: "MacBook Pro", colors: ["검정"],
+     maxPrice: 1000000, condition: "새상품" }
+ → 동의어 확장 (맥북/MacBook/애플, 검정/블랙/미드나이트)
+ → 단일 SQL 쿼리
+```
+
+같은 18개 검색어로 재측정한 결과 **15건(83%) 매칭**, 정답 1건과 함정 오답 5건(가격 초과·색상 다름·조건 다름 등)을 섞은 복합조건 테스트에서는 **정밀도·재현율 100%** 를 기록했습니다. → [검증 리포트 전문](./docs/AI_SEARCH_VALIDATION_REPORT.md)
+
+### 2. "이 사람, 믿고 거래해도 될까?"
+
+이메일 하나로 가입되는 중고거래 앱은 사기 계정을 무한정 만들 수 있습니다. 싸다구는 거래 권한을 인증 단계에 따라 열어줍니다.
+
+```
+가입(JWT) → 동네 인증(위치 기반) → 계좌 인증(1원 송금 실명 확인) → 생체 인증(Face ID/지문)
+UNVERIFIED ────────→ VERIFIED ─────────→ ACTIVE
+(채팅·거래 불가)      (제한적 이용)        (전체 기능)
+```
+
+"실제 그 동네에 살고, 실명이 확인된 사람"하고만 거래하게 만드는 것이 목표였습니다.
+
+## 핵심 기능
+
+- **AI 자연어 검색** — 문장으로 검색하면 LLM이 필터를 자동 구성. 기존 6단계 검색 로직(LIKE 검색 → 필드별 필터 → 결과 병합)을 1단계로 단순화. LLM 호출이 실패해도 키워드 검색으로 자동 폴백되어 검색이 멈추지 않음
+- **4단계 신뢰 인증** — 사용자 상태(`UNVERIFIED → VERIFIED → ACTIVE`)에 따라 채팅·거래 범위 제한. 계좌번호는 AES 암호화 저장
+- **실시간 채팅** — STOMP WebSocket 기반 1:1 채팅. 텍스트·이미지·위치 공유·결제 요청 등 9종 메시지 타입, 커서 기반 페이지네이션
+- **모바일 앱** — React Native(Expo)가 WebView로 웹을 호스팅하고, Face ID/지문 같은 네이티브 전용 기능은 웹↔네이티브 메시지 브릿지로 연결
+
+## 만들고 끝이 아니라, 측정하고 고쳤습니다
+
+배포 후 실제 운영 서버에 정답 세트를 설계해 넣고 검색 품질을 측정했습니다. 그 과정에서 **겉으로는 멀쩡해 보이지만 조용히 실패하고 있던 버그 3건**을 찾아 수정했습니다.
+
+| 발견한 문제 | 원인 | 수정 후 |
+|---|---|---|
+| "미드나이트" 검색 시 매칭 실패 | 등록은 13색 화이트리스트로 정규화, 검색은 원문 그대로 추출 → 불일치 | 실제 표현 + 정규화 색상 병행 저장 |
+| 브랜드·제품명이 맞아도 결과 0건 | 백엔드가 존재하지 않는 카테고리 코드 기준으로 매칭 | 실제 코드 기준 + 화이트리스트 검증 |
+| 상품 이미지가 안 보임 | 실제 저장소(MinIO)와 다른 가짜 AWS S3 URL 반환 | 실제 공개 경로 반환하도록 수정 |
+
+표현 변형 매칭률이 수정 전 28% → 수정 후 **83%** 로 올랐습니다. 또한 LLM rate limit 상황에서 폴백 로직이 실제로 작동하는 것(16건 중 14건 안전 폴백)을 운영 로그로 확인했습니다.
 
 ## 기술 스택
 
-**Backend** Spring Boot 4.0.3 (Java 21) · Spring Security · JPA · WebSocket(STOMP) · JWT · MySQL 8 · AWS S3
-**Web** Next.js 16 · React 19
-**Mobile** Expo 54 · React Native 0.81
-**Infra** pnpm + Turborepo · Docker · Jenkins · Traefik
+| 영역 | 기술 |
+|---|---|
+| Backend | Spring Boot 4.0.3 (Java 21) · Spring Security · JPA · WebSocket(STOMP) · JWT |
+| Web | Next.js 16 · React 19 · TanStack Query |
+| Mobile | Expo 54 · React Native 0.81 |
+| Data/Infra | MySQL 8 · MinIO(S3 호환) · Docker · Jenkins · Traefik · pnpm + Turborepo |
 
-## 기술적 의사결정
+## 주요 기술적 의사결정
 
-**FSD(Feature-Sliced Design) 아키텍처를 선택한 이유**
-기존 `components/`, `hooks/`, `utils/` 3단 구조는 기능 하나를 수정할 때도 파일이 여러 폴더에 흩어져 있어 찾기 어려웠습니다. FSD로 `app → views → widgets → features → entities → shared`의 단방향 의존 구조를 적용해, 채팅 기능을 수정할 때 `features/chat-messaging/` 한 곳만 보면 되도록 응집도를 높였습니다.
+**채팅에 Redis 대신 MySQL을 쓴 이유** — 중고거래에서 채팅은 거래 성사를 위한 보조 수단이라 메시징 폭증 가능성이 낮고, 거래 기록 보존이 더 중요합니다. Redis 이중화 비용 없이 STOMP 브로드캐스트 + MySQL 영속화로 해결했습니다. 단일 서버 한계와 수평 확장 시 전환 경로(Redis Pub/Sub)까지 문서에 정리했습니다.
 
-**채팅에 Redis 대신 MySQL을 선택한 이유**
-실시간 메시징이라고 해서 반드시 별도 인메모리 큐가 필요한 것은 아니라고 판단했습니다. STOMP WebSocket으로 메시지를 발행하면 서버가 바로 MySQL에 저장하고, 채팅방 구독자 채널과 구매자/판매자 개인 채널 3곳으로 동시에 브로드캐스트합니다. 별도 인프라(Redis) 운영 비용 없이 메시지 영속성과 실시간성을 동시에 확보했습니다.
+**LLM 출력을 SQL에 안전하게 넣는 방법** — LLM 응답은 JSON으로 받아 타입 검증하고, enum 값은 화이트리스트를 통과해야만 JPA Specification 쿼리에 포함됩니다. LLM 출력이 SQL에 직접 삽입되는 경로가 없습니다.
 
-**AI 자연어 검색에서 LLM 출력을 안전하게 다루는 방법**
-LLM이 반환한 문자열을 SQL에 직접 끼워 넣지 않습니다. LLM 응답은 JSON으로 받아 타입을 검증하고, `condition`/`tradeType`/`sort` 같은 enum 값은 화이트리스트를 통과해야만 JPA Specification 쿼리에 포함되도록 했습니다. 또한 LLM 호출이 실패해도 빈 필터를 반환해 전체 검색으로 자동 폴백하므로 검색 기능 자체가 중단되지는 않습니다.
+**FSD(Feature-Sliced Design) 프론트엔드 아키텍처** — `app → views → widgets → features → entities → shared` 단방향 의존 구조로, 채팅 기능을 고칠 때 `features/chat-messaging/` 한 곳만 보면 되도록 응집도를 높였습니다.
 
-**모바일 생체 인증과 웹뷰 구조**
-React Native 앱이 WebView로 Next.js 웹을 그대로 호스팅하는 구조라, Face ID/지문 같은 네이티브 전용 API는 웹에서 직접 호출할 수 없었습니다. 웹이 `postMessage`로 인증을 요청하면 네이티브 브릿지가 `LocalAuthentication`을 호출하고 결과를 다시 웹으로 전달하는 메시지 패싱 구조로 연결했습니다.
+**프론트엔드 성능** — IME 조합 중 레이아웃 쓰래싱을 `requestAnimationFrame` 배치로 해결, `React.memo` 무효화 문제를 `useCallback`으로 해결, React Query `staleTime` 조정으로 불필요한 재요청 제거.
 
-**프론트엔드 성능 개선**
-- 채팅 입력창에서 한국어 IME 조합 중 `scrollHeight`를 읽고 높이를 쓰는 동작이 같은 프레임에서 반복되며 레이아웃 쓰래싱을 유발해, `requestAnimationFrame`으로 읽기/쓰기를 배치 처리했습니다.
-- 상품 카드 리스트에서 `onWishToggle` 핸들러를 인라인으로 넘기면 매 렌더마다 새 함수 참조가 생겨 `React.memo`가 무효화되는 문제를, `useCallback`으로 고정해 해결했습니다.
-- React Query의 `staleTime`을 0에서 30초로 올려 변경 빈도가 낮은 상품/채팅방 목록의 불필요한 재요청과 화면 깜빡임을 줄였습니다.
+각 결정의 배경, 고려한 대안, 회고는 [docs/TECHNICAL_REPORT.md](./docs/TECHNICAL_REPORT.md)에 정리되어 있습니다.
 
-더 많은 의사결정 배경과 대안 비교는 [docs/TECHNICAL_REPORT.md](./docs/TECHNICAL_REPORT.md)에서 다룹니다.
+## 문서
 
-
+| 문서 | 내용 |
+|---|---|
+| [시스템 아키텍처](./docs/ARCHITECTURE.md) | 전체 구성도, 핵심 요청 흐름, 배포 파이프라인, 한계와 확장 경로 |
+| [기술 설계 회고록](./docs/TECHNICAL_REPORT.md) | 아키텍처 결정별 배경·대안 비교·회고 |
+| [AI 검색 검증 리포트](./docs/AI_SEARCH_VALIDATION_REPORT.md) | 실측 방법론, 정밀도/재현율, 발견한 버그 |
+| [트러블슈팅 사례집](./docs/TROUBLESHOOTING.md) | 버그별 증상 → 추적 → 원인 → 수정 기록 |
+| [개발 여정](./docs/DEVELOPMENT_HISTORY.md) | 커밋 로그로 재구성한 의사결정의 흐름 |
+| [작업 히스토리](./docs/history/) | 날짜별 작업·트러블슈팅 기록 |
