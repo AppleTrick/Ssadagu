@@ -1,3 +1,4 @@
+// S3 비공개 버킷 이미지를 서명 주소로 바꿔 주는 프록시. 예전에 저장된 amazonaws 주소가 남아 있을 수 있어 유지한다.
 import { NextRequest, NextResponse } from "next/server";
 import { generateS3PresignedUrl } from "@/shared/api/aws";
 

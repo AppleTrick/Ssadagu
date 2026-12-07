@@ -7,8 +7,15 @@ import * as SecureStore from 'expo-secure-store';
 import * as Crypto from 'expo-crypto';
 import * as ImagePicker from 'expo-image-picker';
 
-// 배포 URL
-const NEXTJS_URL = 'https://j14a202.p.ssafy.io';
+// 웹 주소. 빌드할 때 EXPO_PUBLIC_WEB_URL로 바꿀 수 있고, 없으면 배포 주소를 쓴다
+const NEXTJS_URL = (process.env.EXPO_PUBLIC_WEB_URL || 'https://j14a202.p.ssafy.io').replace(/\/+$/, '');
+
+/**
+ * 네이티브 기능(디바이스 토큰, 생체인증, 카메라)은 우리 웹 페이지에서 온 요청만 받는다.
+ * 웹뷰가 다른 사이트로 이동한 상태에서 그 사이트가 토큰을 요청하거나 결과를 받아 가지 못하게 한다.
+ */
+const isAppUrl = (url?: string) =>
+  !!url && (url === NEXTJS_URL || ['/', '?', '#'].some((c) => url.startsWith(NEXTJS_URL + c)));
 
 //const DEV_MACHINE_IP = '192.168.45.45';
 
@@ -27,6 +34,7 @@ const DEVICE_TOKEN_KEY = 'ssadagu_biometric_device_token';
 export default function AppScreen() {
   const webviewRef = useRef<WebView>(null);
   const [canGoBack, setCanGoBack] = useState(false);
+  const currentUrlRef = useRef<string>(NEXTJS_URL);
 
   useEffect(() => {
     const handleBackPress = () => {
@@ -43,6 +51,10 @@ export default function AppScreen() {
   /** 웹 → 네이티브 메시지 처리 */
   const onMessage = async (event: any) => {
     try {
+      if (!isAppUrl(event.nativeEvent.url)) {
+        console.warn('앱 밖 페이지의 메시지는 무시합니다');
+        return;
+      }
       const data = JSON.parse(event.nativeEvent.data);
 
       switch (data.type) {
@@ -183,6 +195,8 @@ export default function AppScreen() {
 
   /** 웹으로 메시지 주입 */
   const sendToWeb = (data: object) => {
+    // 그 사이 다른 사이트로 이동했다면 결과(토큰·사진)를 보내지 않는다
+    if (!isAppUrl(currentUrlRef.current)) return;
     const script = `
       (function() {
         var event = new MessageEvent('message', { data: ${JSON.stringify(JSON.stringify(data))} });
@@ -195,6 +209,7 @@ export default function AppScreen() {
 
   const onNavigationStateChange = (navState: WebViewNavigation) => {
     setCanGoBack(navState.canGoBack);
+    currentUrlRef.current = navState.url;
   };
 
   if (Platform.OS === 'web') {
@@ -219,16 +234,16 @@ export default function AppScreen() {
         onNavigationStateChange={onNavigationStateChange}
         javaScriptEnabled={true}
         domStorageEnabled={true}
-        allowFileAccess={true}
         thirdPartyCookiesEnabled={true}
-        mixedContentMode="always"
+        mixedContentMode="compatibility"
         originWhitelist={['*']}
         scalesPageToFit={true}
         scrollEnabled={true}
         geolocationEnabled={true}
         onError={(syntheticEvent) => {
           const { nativeEvent } = syntheticEvent;
-          Alert.alert('웹뷰 접속 에러', `에러 코드: ${nativeEvent.code}\n설명: ${nativeEvent.description}\nURL: ${nativeEvent.url}`);
+          console.warn('웹뷰 접속 에러', nativeEvent.code, nativeEvent.description);
+          Alert.alert('접속 오류', '페이지를 불러오지 못했습니다. 네트워크를 확인한 뒤 다시 시도해 주세요.');
         }}
         injectedJavaScript={`
           const meta = document.createElement('meta');
