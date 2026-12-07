@@ -33,6 +33,7 @@ public enum ErrorCode {
     // Account & Transaction
     ACCOUNT_NOT_FOUND(HttpStatus.NOT_FOUND, "A001", "계좌 정보를 찾을 수 없습니다."),
     INSUFFICIENT_BALANCE(HttpStatus.BAD_REQUEST, "A002", "계좌 잔고가 부족합니다."),
+    ACCOUNT_ALREADY_REGISTERED(HttpStatus.CONFLICT, "A003", "다른 사용자가 이미 등록한 계좌입니다."),
     TRANSACTION_FAILED(HttpStatus.BAD_GATEWAY, "T001", "금융망 이체 처리에 실패했습니다."),
     TRANSACTION_NOT_FOUND(HttpStatus.NOT_FOUND, "T002", "거래 내역을 찾을 수 없습니다."),
     INVALID_TRANSACTION_AMOUNT(HttpStatus.BAD_REQUEST, "T003", "결제 요청 금액과 일치하지 않습니다."),

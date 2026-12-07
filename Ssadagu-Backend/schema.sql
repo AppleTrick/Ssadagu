@@ -196,6 +196,7 @@ CREATE TABLE payment_orders (
     amount           BIGINT      NOT NULL,
     status           VARCHAR(20) NOT NULL,
     expires_at       DATETIME(6) NOT NULL,
+    bank_transaction_id VARCHAR(100) DEFAULT NULL,  -- 이체 성공 직후 바로 저장 (정산용)
     created_at       DATETIME(6) NOT NULL,
     updated_at       DATETIME(6) NOT NULL,
 
@@ -212,3 +213,6 @@ CREATE TABLE payment_orders (
 ALTER TABLE products ADD FULLTEXT INDEX ft_products_search
     (title, description, metadata_brand, metadata_product_name, metadata_model_name, metadata_search_aliases)
     WITH PARSER ngram;
+
+-- 1원 인증 틀린 횟수 (5번 틀리면 그 인증 요청을 막는다)
+ALTER TABLE account_verifications ADD COLUMN fail_count INT DEFAULT NULL;

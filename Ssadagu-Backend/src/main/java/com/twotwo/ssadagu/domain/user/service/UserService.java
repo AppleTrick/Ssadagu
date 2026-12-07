@@ -38,6 +38,7 @@ public class UserService {
     private final DemandDepositService demandDepositService; // 수시입출금 계좌 서비스 주입
     private final UserAccountRepository userAccountRepository; // 계좌 레포지토리 주입
     private final com.twotwo.ssadagu.global.service.S3Service s3Service;
+    private final com.twotwo.ssadagu.global.util.AesUtil aesUtil;
 
     @Transactional
     public UserResponseDto signup(SignUpRequestDto requestDto) {
@@ -90,7 +91,7 @@ public class UserService {
 
         // 생성된 계좌가 있다면 DB(user_accounts)에도 자동 등록 (PENDING 상태)
         if (accountNo != null) {
-            String accountHash = passwordEncoder.encode(accountNo);
+            String accountHash = aesUtil.accountHash(accountNo);
             UserAccount account = UserAccount.builder()
                     .user(savedUser)
                     .bankCode("001") // 한국은행 (SSAFY 기본)

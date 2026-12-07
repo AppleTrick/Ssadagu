@@ -45,6 +45,26 @@ public class AccountVerification {
     @Column(name = "verified_at")
     private LocalDateTime verifiedAt;
 
+    /** 틀린 횟수. 예전 데이터는 null일 수 있다 */
+    @Column(name = "fail_count")
+    private Integer failCount;
+
+    public static final int MAX_FAILS = 5;
+
+    /**
+     * 틀린 횟수를 올리고, 한도에 닿으면 이 인증 요청을 막는다.
+     * 4자리 코드는 1만 개뿐이라 횟수 제한이 없으면 5분 안에 모두 넣어 볼 수 있었다.
+     *
+     * @return 남은 시도 횟수
+     */
+    public int recordFailure() {
+        this.failCount = (failCount == null ? 0 : failCount) + 1;
+        if (failCount >= MAX_FAILS) {
+            this.status = "FAILED";
+        }
+        return Math.max(0, MAX_FAILS - failCount);
+    }
+
     public void verify(LocalDateTime verifiedAt) {
         this.status = "VERIFIED";
         this.verifiedAt = verifiedAt;

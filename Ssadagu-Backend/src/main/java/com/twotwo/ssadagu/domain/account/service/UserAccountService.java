@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.Random;
 
 @Slf4j
 @Service
@@ -30,13 +29,21 @@ public class UserAccountService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final DemandDepositService demandDepositService;
+    private final com.twotwo.ssadagu.global.util.AesUtil aesUtil;
+
+    // 인증코드는 예측할 수 없어야 한다 (java.util.Random은 앞선 값으로 다음 값을 알아낼 수 있다)
+    private static final java.security.SecureRandom SECURE_RANDOM = new java.security.SecureRandom();
 
     @Transactional
     public AccountRegisterResponseDto registerAccountAndStartAuth(User user, AccountRegisterRequestDto requestDto) {
         UserAccount account = userAccountRepository.findByUserId(user.getId())
                 .orElse(null);
 
-        String newHash = passwordEncoder.encode(requestDto.getAccountNumber()); // 간이 해시
+        String newHash = aesUtil.accountHash(requestDto.getAccountNumber());
+        // 남의 계좌를 내 계좌로 등록해 1원 인증을 시도하는 것을 막는다
+        if (userAccountRepository.existsByAccountHashAndUserIdNot(newHash, user.getId())) {
+            throw new com.twotwo.ssadagu.global.error.BusinessException(com.twotwo.ssadagu.global.error.ErrorCode.ACCOUNT_ALREADY_REGISTERED);
+        }
 
         if (account == null) {
             account = UserAccount.builder()
@@ -62,7 +69,7 @@ public class UserAccountService {
         }
 
         // 실제 4자리 랜덤 숫자 통장 적요(Summary)로 송금
-        String randomCode = String.format("%04d", new Random().nextInt(10000));
+        String randomCode = String.format("%04d", SECURE_RANDOM.nextInt(10000));
         String summary = "SSADAGU" + randomCode;
 
         try {
@@ -93,7 +100,8 @@ public class UserAccountService {
                 .build();
     }
 
-    @Transactional
+    /** 틀린 횟수는 예외가 나도 저장돼야 하므로 IllegalArgumentException에는 롤백하지 않는다 */
+    @Transactional(noRollbackFor = IllegalArgumentException.class)
     public void verifyAuth(User user, Long accountId, AccountVerifyRequestDto requestDto) {
         AccountVerification verification = verificationRepository
                 .findTopByAccountIdAndStatusOrderByRequestedAtDesc(accountId, "PENDING")
@@ -111,8 +119,12 @@ public class UserAccountService {
             throw new IllegalArgumentException("인증 시간이 만료되었습니다.");
         }
 
-        if (!passwordEncoder.matches(requestDto.getCode(), verification.getVerifyCodeHash())) {
-            throw new IllegalArgumentException("인증 번호가 일치하지 않습니다.");
+        if (requestDto.getCode() == null || !passwordEncoder.matches(requestDto.getCode(), verification.getVerifyCodeHash())) {
+            int left = verification.recordFailure();
+            if (left == 0) {
+                throw new IllegalArgumentException("인증 번호를 " + AccountVerification.MAX_FAILS + "번 틀렸습니다. 1원 송금을 다시 요청해 주세요.");
+            }
+            throw new IllegalArgumentException("인증 번호가 일치하지 않습니다. (남은 횟수 " + left + "번)");
         }
 
         // 1. 인증 기록 및 계좌 상태 업데이트
