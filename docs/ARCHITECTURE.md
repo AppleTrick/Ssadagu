@@ -54,7 +54,7 @@ ssadagu/
 |---|---|
 | `domain/auth` | 로그인, JWT 발급/갱신 |
 | `domain/user` | 사용자, 인증 상태(`UNVERIFIED`/`VERIFIED`/`ACTIVE`) 관리 |
-| `domain/account` | 계좌 등록·인증 (계좌번호 AES 암호화 저장) |
+| `domain/account` | 계좌 등록·인증 (계좌번호 AES-GCM 암호화, HMAC 해시로 중복 계좌 차단) |
 | `domain/demanddeposit` | SSAFY 금융망 가상계좌 연동 (1원 송금, 거래내역 조회) |
 | `domain/product` | 상품 CRUD, AI 메타데이터 추출, AI 검색 |
 | `domain/chat` | 채팅방·메시지, STOMP WebSocket |
@@ -154,6 +154,6 @@ Traefik이 새 컨테이너로 라우팅 (TLS 자동 처리)
 | 한계 | 원인 | 확장 시 전환 경로 |
 |---|---|---|
 | 채팅이 단일 서버에서만 동작 | Spring Simple Message Broker는 서버 간 메시지 공유 불가 | Redis Pub/Sub 외부 브로커로 교체 |
-| 검색 응답에 LLM 레이턴시 추가 | 검색마다 실시간 LLM 호출 | 동일 쿼리 결과 캐싱, 디바운싱 |
+| 검색 응답에 LLM 레이턴시 추가 | 같은 검색어 필터는 1시간 메모리 캐시, 처음 보는 검색어는 LLM 호출 | 서버 여러 대면 공유 캐시, 디바운싱 |
 | LLM rate limit 시 메타데이터 누락 | 무료 티어 TPM 한도 | 등록 시 추출 실패 건 비동기 재시도 큐 |
 | 상품 이미지 URL 공개 접근 | LLM이 이미지를 분석하려면 공개 URL 필요 | 서명된 URL(presigned) + LLM 호출 시에만 발급 |
