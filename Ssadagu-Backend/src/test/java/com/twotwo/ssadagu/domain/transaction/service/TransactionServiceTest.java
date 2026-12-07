@@ -2,25 +2,31 @@ package com.twotwo.ssadagu.domain.transaction.service;
 
 import com.twotwo.ssadagu.domain.account.entity.UserAccount;
 import com.twotwo.ssadagu.domain.account.repository.UserAccountRepository;
+import com.twotwo.ssadagu.domain.chat.entity.ChatRoom;
 import com.twotwo.ssadagu.domain.chat.repository.ChatRoomRepository;
-import com.twotwo.ssadagu.domain.chat.service.ChatMessageService;
 import com.twotwo.ssadagu.domain.demanddeposit.service.DemandDepositService;
 import com.twotwo.ssadagu.domain.product.entity.Product;
 import com.twotwo.ssadagu.domain.product.repository.ProductRepository;
 import com.twotwo.ssadagu.domain.transaction.dto.TransactionRequestDto;
 import com.twotwo.ssadagu.domain.transaction.dto.TransactionResponseDto;
+import com.twotwo.ssadagu.domain.transaction.entity.PaymentOrder;
+import com.twotwo.ssadagu.domain.transaction.repository.PaymentOrderRepository;
 import com.twotwo.ssadagu.domain.transaction.repository.TransactionRepository;
 import com.twotwo.ssadagu.domain.user.entity.User;
 import com.twotwo.ssadagu.domain.user.repository.UserRepository;
+import com.twotwo.ssadagu.global.dto.SsafyApiResponse;
 import com.twotwo.ssadagu.global.error.BusinessException;
 import com.twotwo.ssadagu.global.error.ErrorCode;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -30,7 +36,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class TransactionServiceTest {
@@ -49,141 +56,205 @@ class TransactionServiceTest {
     @Mock
     private ChatRoomRepository chatRoomRepository;
     @Mock
-    private ChatMessageService chatMessageService;
-    @Mock
     private DemandDepositService demandDepositService;
+    @Mock
+    private PaymentOrderRepository paymentOrderRepository;
+
+    private User seller;
+    private User buyer;
+    private Product product;
+    private ChatRoom room;
+
+    @BeforeEach
+    void setUp() {
+        seller = User.builder().id(1L).userKey("seller-key").build();
+        buyer = User.builder().id(2L).userKey("buyer-key").build();
+        product = Product.builder().id(100L).seller(seller).price(10000L).status("ON_SALE").build();
+        room = ChatRoom.builder().id(5L).product(product).buyer(buyer).seller(seller).build();
+    }
+
+    private PaymentOrder pendingOrder(long amount, LocalDateTime expiresAt) {
+        product.reserve();
+        return PaymentOrder.builder().id(7L).product(product).room(room).buyer(buyer).seller(seller)
+                .amount(amount).status(PaymentOrder.PENDING).expiresAt(expiresAt).build();
+    }
+
+    private void transferSucceeds() {
+        SsafyApiResponse<List<Map<String, Object>>> ok = SsafyApiResponse.<List<Map<String, Object>>>builder()
+                .header(SsafyApiResponse.SsafyHeader.builder().responseCode("H0000").build())
+                .rec(List.of(Map.of("transactionUniqueNo", "TX12345")))
+                .build();
+        given(demandDepositService.updateTransfer(any(), any(), any(), any(), any(), any())).willReturn(ok);
+        given(transactionRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+        given(userAccountRepository.findByUserId(1L)).willReturn(Optional.of(UserAccount.builder().accountNumber("333-444").build()));
+        given(userAccountRepository.findByUserId(2L)).willReturn(Optional.of(UserAccount.builder().accountNumber("111-222").build()));
+    }
 
     @Test
-    @DisplayName("결제 요청 성공 - 상품 상태가 TRADING으로 변경되어야 함")
-    void requestPayment_success() {
-        // given
-        User seller = User.builder().id(1L).build();
-        Product product = Product.builder().id(100L).seller(seller).price(10000L).status("ON_SALE").build();
-        
+    @DisplayName("결제 요청: 구매자는 채팅방에서 정하고, 금액·만료 시각을 저장한다")
+    void requestPayment_savesOrder() {
         given(productRepository.findByIdWithLock(100L)).willReturn(Optional.of(product));
+        given(chatRoomRepository.findById(5L)).willReturn(Optional.of(room));
+        given(paymentOrderRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
-        // when
-        transactionService.requestPayment(100L, 1L, 2L, 5L);
+        transactionService.requestPayment(100L, 1L, 5L, 8000L);
 
-        // then
+        ArgumentCaptor<PaymentOrder> saved = ArgumentCaptor.forClass(PaymentOrder.class);
+        verify(paymentOrderRepository).save(saved.capture());
+        assertThat(saved.getValue().getBuyer().getId()).isEqualTo(2L);
+        assertThat(saved.getValue().getAmount()).isEqualTo(8000L);
+        assertThat(saved.getValue().getExpiresAt()).isAfter(LocalDateTime.now());
         assertThat(product.getStatus()).isEqualTo("TRADING");
-        // 결제 요청 말풍선은 프론트가 STOMP로 보낸다 (서버는 상태만 바꾼다)
-        verify(chatMessageService, never()).sendSystemMessage(any(), any(), any());
     }
 
     @Test
-    @DisplayName("결제 요청 실패 - 판매자가 아닌 경우")
-    void requestPayment_fail_not_seller() {
-        // given
-        User seller = User.builder().id(1L).build();
-        Product product = Product.builder().id(100L).seller(seller).price(10000L).status("ON_SALE").build();
-        
+    @DisplayName("결제 요청: 금액을 안 보내면 상품 가격")
+    void requestPayment_defaultsToProductPrice() {
         given(productRepository.findByIdWithLock(100L)).willReturn(Optional.of(product));
+        given(chatRoomRepository.findById(5L)).willReturn(Optional.of(room));
+        given(paymentOrderRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
-        // when & then
-        BusinessException exception = assertThrows(BusinessException.class, () -> 
-            transactionService.requestPayment(100L, 999L, 2L, 5L)
-        );
-        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.NOT_PRODUCT_SELLER);
+        PaymentOrder order = transactionService.requestPayment(100L, 1L, 5L, null);
+
+        assertThat(order.getAmount()).isEqualTo(10000L);
     }
 
     @Test
-    @DisplayName("결제 승인 성공 - 이체 API 연동 및 거래 저장 확인")
-    void approvePayment_success() {
-        // given
-        User seller = User.builder().id(1L).userKey("seller-key").build();
-        User buyer = User.builder().id(2L).userKey("buyer-key").build();
-        Product product = Product.builder().id(100L).seller(seller).price(10000L).status("TRADING").build();
-        
-        UserAccount buyerAcc = UserAccount.builder().accountNumber("111-222").build();
-        UserAccount sellerAcc = UserAccount.builder().accountNumber("333-444").build();
-
-        TransactionRequestDto request = TransactionRequestDto.builder()
-                .productId(100L).buyerId(2L).amount(10000L).build();
-
+    @DisplayName("결제 요청 실패: 판매자가 아님")
+    void requestPayment_notSeller() {
         given(productRepository.findByIdWithLock(100L)).willReturn(Optional.of(product));
-        given(userRepository.findById(2L)).willReturn(Optional.of(buyer));
-        given(userAccountRepository.findByUserId(1L)).willReturn(Optional.of(sellerAcc));
-        given(userAccountRepository.findByUserId(2L)).willReturn(Optional.of(buyerAcc));
 
-        // API Response mock
-        com.twotwo.ssadagu.global.dto.SsafyApiResponse<List<Map<String, Object>>> apiResponse = com.twotwo.ssadagu.global.dto.SsafyApiResponse.<List<Map<String, Object>>>builder()
-                .header(com.twotwo.ssadagu.global.dto.SsafyApiResponse.SsafyHeader.builder().responseCode("H0000").build())
-                .rec(List.of(Map.of("transactionUniqueNo", "TX12345")))
-                .build();
-        
-        given(demandDepositService.updateTransfer(any(), any(), any(), any(), any(), any()))
-                .willReturn(apiResponse);
+        BusinessException e = assertThrows(BusinessException.class, () -> transactionService.requestPayment(100L, 999L, 5L, null));
+        assertThat(e.getErrorCode()).isEqualTo(ErrorCode.NOT_PRODUCT_SELLER);
+    }
 
-        given(transactionRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+    @Test
+    @DisplayName("결제 요청 실패: 다른 상품의 채팅방")
+    void requestPayment_roomOfOtherProduct() {
+        Product other = Product.builder().id(200L).seller(seller).price(1L).status("ON_SALE").build();
+        ChatRoom otherRoom = ChatRoom.builder().id(6L).product(other).buyer(buyer).seller(seller).build();
+        given(productRepository.findByIdWithLock(100L)).willReturn(Optional.of(product));
+        given(chatRoomRepository.findById(6L)).willReturn(Optional.of(otherRoom));
 
-        // when
-        TransactionResponseDto response = transactionService.approvePayment(request, 2L);
+        assertThrows(BusinessException.class, () -> transactionService.requestPayment(100L, 1L, 6L, null));
+        assertThat(product.getStatus()).isEqualTo("ON_SALE");
+    }
 
-        // then
+    @Test
+    @DisplayName("결제 승인: 저장된 금액으로 이체하고 판매완료")
+    void approvePayment_usesStoredAmount() {
+        PaymentOrder order = pendingOrder(8000L, LocalDateTime.now().plusHours(1));
+        given(productRepository.findByIdWithLock(100L)).willReturn(Optional.of(product));
+        given(paymentOrderRepository.findFirstByProductIdAndStatusOrderByIdDesc(100L, PaymentOrder.PENDING)).willReturn(Optional.of(order));
+        transferSucceeds();
+
+        TransactionResponseDto res = transactionService.approvePayment(
+                TransactionRequestDto.builder().productId(100L).build(), 2L);
+
+        verify(demandDepositService).updateTransfer(any(), any(), any(), any(), eq(8000L), eq("buyer-key"));
+        assertThat(res.getAmount()).isEqualTo(8000L);
         assertThat(product.getStatus()).isEqualTo("SOLD");
-        assertThat(response.getStatus()).isEqualTo("COMPLETED");
-        verify(transactionRepository, times(1)).save(any());
+        assertThat(order.getStatus()).isEqualTo(PaymentOrder.APPROVED);
     }
 
     @Test
-    @DisplayName("결제 승인 성공 - 상품 가격과 다른 금액(네고)으로 결제")
-    void approvePayment_negotiatedPrice_success() {
-        // given
-        User seller = User.builder().id(1L).userKey("seller-key").build();
-        User buyer = User.builder().id(2L).userKey("buyer-key").build();
-        // 상품 가격은 10000원
-        Product product = Product.builder().id(100L).seller(seller).price(10000L).status("TRADING").build();
-        
-        UserAccount buyerAcc = UserAccount.builder().accountNumber("111-222").build();
-        UserAccount sellerAcc = UserAccount.builder().accountNumber("333-444").build();
-
-        // 결제 요청 금액은 8000원 (네고)
-        TransactionRequestDto request = TransactionRequestDto.builder()
-                .productId(100L).buyerId(2L).amount(8000L).build();
-
+    @DisplayName("결제 승인 실패: 요청받은 구매자가 아닌 사용자")
+    void approvePayment_otherUser() {
+        PaymentOrder order = pendingOrder(8000L, LocalDateTime.now().plusHours(1));
         given(productRepository.findByIdWithLock(100L)).willReturn(Optional.of(product));
-        given(userRepository.findById(2L)).willReturn(Optional.of(buyer));
-        given(userAccountRepository.findByUserId(1L)).willReturn(Optional.of(sellerAcc));
-        given(userAccountRepository.findByUserId(2L)).willReturn(Optional.of(buyerAcc));
+        given(paymentOrderRepository.findFirstByProductIdAndStatusOrderByIdDesc(100L, PaymentOrder.PENDING)).willReturn(Optional.of(order));
 
-        com.twotwo.ssadagu.global.dto.SsafyApiResponse<List<Map<String, Object>>> apiResponse = com.twotwo.ssadagu.global.dto.SsafyApiResponse.<List<Map<String, Object>>>builder()
-                .header(com.twotwo.ssadagu.global.dto.SsafyApiResponse.SsafyHeader.builder().responseCode("H0000").build())
-                .rec(List.of(Map.of("transactionUniqueNo", "TX12345")))
-                .build();
-        
-        given(demandDepositService.updateTransfer(any(), any(), any(), any(), eq(8000L), any()))
-                .willReturn(apiResponse);
+        BusinessException e = assertThrows(BusinessException.class, () -> transactionService.approvePayment(
+                TransactionRequestDto.builder().productId(100L).buyerId(3L).amount(1L).build(), 3L));
 
-        given(transactionRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
-
-        // when
-        TransactionResponseDto response = transactionService.approvePayment(request, 2L);
-
-        // then
-        assertThat(product.getStatus()).isEqualTo("SOLD");
-        assertThat(response.getAmount()).isEqualTo(8000L);
-        verify(demandDepositService).updateTransfer(any(), any(), any(), any(), eq(8000L), any());
+        assertThat(e.getErrorCode()).isEqualTo(ErrorCode.ACCESS_DENIED);
+        verify(demandDepositService, never()).updateTransfer(any(), any(), any(), any(), any(), any());
     }
 
     @Test
-    @DisplayName("결제 승인 실패 - 계좌 정보 조회 불가")
-    void approvePayment_fail_no_account() {
-        // given
-        User seller = User.builder().id(1L).build();
-        User buyer = User.builder().id(2L).build();
-        Product product = Product.builder().id(100L).seller(seller).price(10000L).status("TRADING").build();
-        
-        TransactionRequestDto request = TransactionRequestDto.builder()
-                .productId(100L).buyerId(2L).amount(10000L).build();
-
+    @DisplayName("결제 승인 실패: 보낸 금액이 요청 금액과 다름 (1원 결제 시도)")
+    void approvePayment_amountMismatch() {
+        PaymentOrder order = pendingOrder(8000L, LocalDateTime.now().plusHours(1));
         given(productRepository.findByIdWithLock(100L)).willReturn(Optional.of(product));
-        given(userRepository.findById(2L)).willReturn(Optional.of(buyer));
-        given(userAccountRepository.findByUserId(2L)).willReturn(Optional.empty());
+        given(paymentOrderRepository.findFirstByProductIdAndStatusOrderByIdDesc(100L, PaymentOrder.PENDING)).willReturn(Optional.of(order));
 
-        // when & then
-        assertThrows(BusinessException.class, () -> 
-            transactionService.approvePayment(request, 2L)
-        );
+        BusinessException e = assertThrows(BusinessException.class, () -> transactionService.approvePayment(
+                TransactionRequestDto.builder().productId(100L).amount(1L).build(), 2L));
+
+        assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_TRANSACTION_AMOUNT);
+        verify(demandDepositService, never()).updateTransfer(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("결제 승인 실패: 결제 요청 만료")
+    void approvePayment_expired() {
+        PaymentOrder order = pendingOrder(8000L, LocalDateTime.now().minusMinutes(1));
+        given(productRepository.findByIdWithLock(100L)).willReturn(Optional.of(product));
+        given(paymentOrderRepository.findFirstByProductIdAndStatusOrderByIdDesc(100L, PaymentOrder.PENDING)).willReturn(Optional.of(order));
+
+        BusinessException e = assertThrows(BusinessException.class, () -> transactionService.approvePayment(
+                TransactionRequestDto.builder().productId(100L).build(), 2L));
+
+        assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_ORDER_EXPIRED);
+    }
+
+    @Test
+    @DisplayName("결제 승인 실패: 금융망 거절 메시지에 계좌번호가 담기지 않는다")
+    void approvePayment_bankRejected_noAccountInMessage() {
+        PaymentOrder order = pendingOrder(8000L, LocalDateTime.now().plusHours(1));
+        given(productRepository.findByIdWithLock(100L)).willReturn(Optional.of(product));
+        given(paymentOrderRepository.findFirstByProductIdAndStatusOrderByIdDesc(100L, PaymentOrder.PENDING)).willReturn(Optional.of(order));
+        given(userAccountRepository.findByUserId(1L)).willReturn(Optional.of(UserAccount.builder().accountNumber("333-444").build()));
+        given(userAccountRepository.findByUserId(2L)).willReturn(Optional.of(UserAccount.builder().accountNumber("111-222").build()));
+        given(demandDepositService.updateTransfer(any(), any(), any(), any(), any(), any())).willReturn(
+                SsafyApiResponse.<List<Map<String, Object>>>builder()
+                        .header(SsafyApiResponse.SsafyHeader.builder().responseCode("A1014").responseMessage("잔액 부족").build())
+                        .build());
+
+        BusinessException e = assertThrows(BusinessException.class, () -> transactionService.approvePayment(
+                TransactionRequestDto.builder().productId(100L).build(), 2L));
+
+        assertThat(e.getMessage()).contains("잔액 부족").doesNotContain("111-222").doesNotContain("333-444");
+        assertThat(product.getStatus()).isEqualTo("TRADING");
+    }
+
+    @Test
+    @DisplayName("거래 취소: 결제 요청을 받지 않은 다른 구매자는 취소할 수 없다")
+    void cancelPayment_otherBuyerOfSameProduct() {
+        PaymentOrder order = pendingOrder(8000L, LocalDateTime.now().plusHours(1));
+        given(productRepository.findByIdWithLock(100L)).willReturn(Optional.of(product));
+        given(paymentOrderRepository.findFirstByProductIdAndStatusOrderByIdDesc(100L, PaymentOrder.PENDING)).willReturn(Optional.of(order));
+
+        assertThrows(BusinessException.class, () -> transactionService.cancelPayment(100L, 3L, 6L));
+        assertThat(product.getStatus()).isEqualTo("TRADING");
+        assertThat(order.getStatus()).isEqualTo(PaymentOrder.PENDING);
+    }
+
+    @Test
+    @DisplayName("거래 취소: 요청 기록이 없는 예전 거래는 다른 상품 채팅방으로 취소할 수 없다")
+    void cancelPayment_roomOfOtherProduct() {
+        product.reserve();
+        Product other = Product.builder().id(200L).seller(seller).price(1L).status("ON_SALE").build();
+        User stranger = User.builder().id(3L).build();
+        ChatRoom otherRoom = ChatRoom.builder().id(6L).product(other).buyer(stranger).seller(seller).build();
+        given(productRepository.findByIdWithLock(100L)).willReturn(Optional.of(product));
+        given(paymentOrderRepository.findFirstByProductIdAndStatusOrderByIdDesc(100L, PaymentOrder.PENDING)).willReturn(Optional.empty());
+        given(chatRoomRepository.findById(6L)).willReturn(Optional.of(otherRoom));
+
+        assertThrows(BusinessException.class, () -> transactionService.cancelPayment(100L, 3L, 6L));
+        assertThat(product.getStatus()).isEqualTo("TRADING");
+    }
+
+    @Test
+    @DisplayName("거래 취소: 구매자가 취소하면 결제 요청도 취소되고 판매중으로 돌아간다")
+    void cancelPayment_byBuyer() {
+        PaymentOrder order = pendingOrder(8000L, LocalDateTime.now().plusHours(1));
+        given(productRepository.findByIdWithLock(100L)).willReturn(Optional.of(product));
+        given(paymentOrderRepository.findFirstByProductIdAndStatusOrderByIdDesc(100L, PaymentOrder.PENDING)).willReturn(Optional.of(order));
+
+        transactionService.cancelPayment(100L, 2L, 5L);
+
+        assertThat(order.getStatus()).isEqualTo(PaymentOrder.CANCELLED);
+        assertThat(product.getStatus()).isEqualTo("ON_SALE");
     }
 }

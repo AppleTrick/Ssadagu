@@ -521,7 +521,8 @@ export function ChatRoomPage() {
           onSubmit={async (locationName, time, price) => {
             try {
               const targetBuyerId = isSeller ? room.partnerId : room.buyerId;
-              const res = await apiClient.post(ENDPOINTS.TRANSACTIONS.REQUEST, { productId: room.productId, buyerId: targetBuyerId, roomId }, accessToken ?? undefined);
+              // amount: 판매자가 정한 거래 금액. 서버가 저장해 두고 승인 때 이 금액으로만 이체한다
+              const res = await apiClient.post(ENDPOINTS.TRANSACTIONS.REQUEST, { productId: room.productId, buyerId: targetBuyerId, roomId, amount: price }, accessToken ?? undefined);
               if (!res.ok) {
                 const body = await res.json().catch(() => ({}));
                 showAlert({ message: extractCleanErrorMsg(body.message || '결제 요청 실패') });

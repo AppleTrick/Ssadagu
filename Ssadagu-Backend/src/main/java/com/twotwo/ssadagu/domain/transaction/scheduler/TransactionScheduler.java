@@ -2,6 +2,8 @@ package com.twotwo.ssadagu.domain.transaction.scheduler;
 
 import com.twotwo.ssadagu.domain.product.entity.Product;
 import com.twotwo.ssadagu.domain.product.repository.ProductRepository;
+import com.twotwo.ssadagu.domain.transaction.entity.PaymentOrder;
+import com.twotwo.ssadagu.domain.transaction.repository.PaymentOrderRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -17,6 +19,7 @@ import java.util.List;
 public class TransactionScheduler {
 
     private final ProductRepository productRepository;
+    private final PaymentOrderRepository paymentOrderRepository;
 
     /**
      * 24시간 이상 '거래 중(TRADING)' 상태인 상품을 '판매 중(ON_SALE)'으로 되돌린다. 매 시간 0분 실행.
@@ -38,6 +41,8 @@ public class TransactionScheduler {
             if (locked == null || !"TRADING".equals(locked.getStatus())) {
                 continue;
             }
+            paymentOrderRepository.findFirstByProductIdAndStatusOrderByIdDesc(locked.getId(), PaymentOrder.PENDING)
+                    .ifPresent(PaymentOrder::expire);
             locked.cancelReservation();
             restored++;
             log.info("[Scheduler] 상품 {} 거래 만료로 판매중 복구", locked.getId());

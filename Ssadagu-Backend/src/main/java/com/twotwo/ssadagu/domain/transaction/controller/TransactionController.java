@@ -29,8 +29,8 @@ public class TransactionController {
         transactionService.requestPayment(
                 requestDto.getProductId(),
                 userDetails.getUser().getId(),
-                requestDto.getBuyerId(),
-                requestDto.getRoomId()
+                requestDto.getRoomId(),
+                requestDto.getAmount()
         );
         return ApiResponse.success(null);
     }
