@@ -86,6 +86,7 @@ UNVERIFIED ────────→ VERIFIED ─────────→ A
 | [시스템 아키텍처](./docs/ARCHITECTURE.md) | 전체 구성도, 핵심 요청 흐름, 배포 파이프라인, 한계와 확장 경로 |
 | [기술 설계 회고록](./docs/TECHNICAL_REPORT.md) | 아키텍처 결정별 배경·대안 비교·회고 |
 | [AI 검색 검증 리포트](./docs/AI_SEARCH_VALIDATION_REPORT.md) | 실측 방법론, 정밀도/재현율, 발견한 버그 |
+| [개선 설계 결정 기록](./docs/IMPROVEMENT_DECISIONS.md) | 권한·결제·검색·계좌 개선에서 비교한 대안과 선택 근거 |
 | [트러블슈팅 사례집](./docs/TROUBLESHOOTING.md) | 버그별 증상 → 추적 → 원인 → 수정 기록 |
 | [개발 여정](./docs/DEVELOPMENT_HISTORY.md) | 커밋 로그로 재구성한 의사결정의 흐름 |
 | [검색 측정 도구](./tools/search-eval/) | 정답 세트로 검색 재현율 측정 (로컬 DB 전용) |
