@@ -24,6 +24,13 @@ import java.util.Set;
 @Slf4j
 public class AIMetadataService {
 
+    /**
+     * 검색어 → 필터 결과 캐시. 같은 검색어(인기 검색어, 페이지 넘김)마다 LLM을 다시 부르지 않는다.
+     * 성공한 결과만 담는다 (실패를 담으면 LLM이 살아나도 계속 빈 필터가 나온다).
+     */
+    private final SearchFilterCache searchFilterCache = new SearchFilterCache(500, java.time.Duration.ofHours(1));
+
+
     private final RestTemplate restTemplate;
     // Bean 주입 - Spring 전역 설정(JavaTimeModule 등)이 반영된 ObjectMapper 사용
     private final ObjectMapper objectMapper;
@@ -123,13 +130,20 @@ public class AIMetadataService {
      * 실패 시 null 대신 SearchFilterDto.empty()를 반환하여 NPE를 방지합니다.
      */
     public SearchFilterDto buildSearchFilter(String query) {
+        String cacheKey = query.trim().toLowerCase();
+        SearchFilterDto cached = searchFilterCache.get(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
         try {
             String prompt = buildSearchFilterPrompt(query);
             String response = callAiApi(prompt, List.of());
             String jsonStr = extractJsonFromResponse(response);
             // 직접 DTO 역직렬화 대신 JsonNode 경유 → LLM 출력 불안정성 방어
             JsonNode node = objectMapper.readTree(jsonStr);
-            return normalizeSearchFilter(node);
+            SearchFilterDto filter = normalizeSearchFilter(node);
+            searchFilterCache.put(cacheKey, filter);
+            return filter;
         } catch (Exception e) {
             log.error("Failed to build search filter for query '{}': {}", query, e.getMessage());
             return SearchFilterDto.empty();

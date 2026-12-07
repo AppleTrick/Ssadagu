@@ -42,6 +42,7 @@ public class ProductService {
     private final ProductMetadataAsyncService metadataAsyncService;
     private final ChatRoomRepository chatRoomRepository;
     private final com.twotwo.ssadagu.domain.transaction.repository.TransactionRepository transactionRepository;
+    private final com.twotwo.ssadagu.domain.product.repository.ProductFullTextSearch productFullTextSearch;
 
     /** 판매자가 직접 고를 수 있는 상태. TRADING은 결제 요청으로만, DELETED는 삭제로만 바뀐다. */
     private static final Set<String> SELLER_SETTABLE_STATUS = Set.of("ON_SALE", "RESERVED", "SOLD");
@@ -303,8 +304,46 @@ public class ProductService {
         PageRequest pageRequest = PageRequest.of(page, size, sortOrder);
         Page<Product> productPage = productRepository.findAll(spec, pageRequest);
 
+        // 조건 검색이 0건이면 (LLM 실패, 조건 하나가 어긋남 등) 관련도 순 검색으로 다시 찾는다
+        if (productPage.getTotalElements() == 0 && !cleanedKeyword.isBlank()) {
+            return relaxedSearch(cleanedKeyword, regionName, effectiveMin, effectiveMax, page, size, currentUserId);
+        }
+
         List<ProductResponseDto> content = toResponseList(productPage.getContent(), currentUserId);
         return new ProductPageResponse(content, productPage.hasNext(), page, size);
+    }
+
+    /**
+     * 느슨한 검색: 모든 조건을 맞추지 못해도 관련 있는 상품을 관련도 순으로 보여 준다.
+     * FULLTEXT(ngram)를 쓸 수 있으면 그것으로, 없으면 단어별 LIKE(하나라도 맞으면)로 찾는다.
+     * 가격·지역은 사용자가 분명히 말한 조건이므로 여기서도 지킨다.
+     */
+    private ProductPageResponse relaxedSearch(String text, String regionName, Long minPrice, Long maxPrice,
+                                              int page, int size, Long currentUserId) {
+        if (productFullTextSearch.isAvailable()) {
+            List<Long> ids = productFullTextSearch.search(text, regionName, minPrice, maxPrice, page * size, size + 1);
+            boolean hasNext = ids.size() > size;
+            List<Long> pageIds = hasNext ? ids.subList(0, size) : ids;
+            Map<Long, Product> byId = productRepository.findAllById(pageIds).stream()
+                    .collect(Collectors.toMap(Product::getId, p -> p));
+            List<Product> ordered = pageIds.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
+            return new ProductPageResponse(toResponseList(ordered, currentUserId), hasNext, page, size);
+        }
+
+        List<String> tokens = java.util.Arrays.stream(text.toLowerCase().split("\\s+"))
+                .filter(t -> t.length() >= 2)
+                .distinct()
+                .toList();
+        if (tokens.isEmpty()) {
+            return new ProductPageResponse(List.of(), false, page, size);
+        }
+        Specification<Product> spec = Specification.where(ProductSpecification.notDeleted())
+                .and(ProductSpecification.keywordsMatch(tokens));
+        if (regionName != null && !regionName.isBlank()) spec = spec.and(ProductSpecification.regionEquals(regionName));
+        if (minPrice != null) spec = spec.and(ProductSpecification.minPrice(minPrice));
+        if (maxPrice != null) spec = spec.and(ProductSpecification.maxPrice(maxPrice));
+        Page<Product> result = productRepository.findAll(spec, PageRequest.of(page, size, Sort.by("createdAt").descending()));
+        return new ProductPageResponse(toResponseList(result.getContent(), currentUserId), result.hasNext(), page, size);
     }
 
     /** LLM sort 값을 Spring Sort로 변환합니다. */

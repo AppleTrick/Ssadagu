@@ -26,4 +26,8 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
 
     // 스케줄러: 특정 상태이면서 일정 시간 동안 업데이트가 없는 상품 조회
     java.util.List<Product> findByStatusAndUpdatedAtBefore(String status, java.time.LocalDateTime dateTime);
+
+    // 메타데이터 재시도: AI 메타데이터가 비어 있는 최근 상품 (오래된 것부터)
+    java.util.List<Product> findTop20ByMetadataIsNullAndDeletedAtIsNullAndCreatedAtBetweenOrderByIdAsc(
+            java.time.LocalDateTime from, java.time.LocalDateTime to);
 }

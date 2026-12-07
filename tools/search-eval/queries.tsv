@@ -1,0 +1,60 @@
+검은 맥북 프로	1	attr
+맥북	1,2,3,4	exact
+애플 노트북 100만원 이하	2,3,4	attr
+노트북	1,2,3,4,5,6	concept
+아이폰 15	7	exact
+아이폰 50만원 이하	9	attr
+삼성 폰	10,11	concept
+갤럭시 폴더블	11	concept
+무선 이어폰	13,15	concept
+노이즈캔슬링 헤드셋	14	synonym
+나이키 흰색 운동화	17	attr
+나이키 화이트 스니커즈	17	attr
+판다 덩크	18	synonym
+노스페이스 검정 롱패딩	23	attr
+눕시	22	exact
+겨울 패딩	22,23,25,26	concept
+흰색 서랍장	27	attr
+높이 조절 되는 책상	30	concept
+사무용 의자	29	concept
+침대 매트리스	32	exact
+김냉	36,37	synonym
+김치냉장고	36,37	exact
+냉장고	35,36,37	concept
+청소기	33,34	concept
+로봇청소기 물걸레	34	concept
+에스프레소 머신	40	synonym
+커피머신	40,41	concept
+밥솥	38	concept
+닌텐도	44,47	exact
+플스5	45	synonym
+플레이스테이션	45,46	synonym
+게임기	44,45,46,48	concept
+미러리스 카메라	49,50,51	concept
+액션캠	52	concept
+유모차	53,54	concept
+레고 미개봉	55	attr
+접이식 자전거	59	concept
+자전거 30만원 이하	58	attr
+골프채	60	concept
+홈트 운동기구	61,62	concept
+정처기 책	64	synonym
+해리포터	63	exact
+고데기	66	synonym
+향수	67	concept
+명품 가방	68	concept
+백팩	70	concept
+스마트워치	72,73	concept
+게이밍 모니터	75	concept
+4K 모니터	74	attr
+그래픽카드	78	concept
+아이패드	79	exact
+태블릿	79,80	concept
+기계식 키보드	77	concept
+에어프라이기	39	synonym
+블루투스 스피커	16	exact
+제습기	43	concept
+공기청정기	42	concept
+카시트	57	concept
+macbook air	2,3	synonym
+아이폰 케이스	12	exact

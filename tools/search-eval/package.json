@@ -1,0 +1,8 @@
+{
+  "name": "ssadagu-search-eval",
+  "private": true,
+  "type": "module",
+  "description": "상품 검색 정확도 측정 (로컬 DB 전용)",
+  "scripts": { "eval": "node eval.mjs" },
+  "dependencies": { "mysql2": "^3.11.0" }
+}

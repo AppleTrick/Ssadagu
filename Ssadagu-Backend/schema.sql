@@ -181,3 +181,34 @@ CREATE TABLE transactions (
     CONSTRAINT FK50i2jege2ukupf1ynv0dq6eax
         FOREIGN KEY (seller_id) REFERENCES users (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+-- ============================================================
+-- 2026-12 추가 (ddl-auto=update가 테이블을 만들고, FULLTEXT 인덱스는 앱 기동 때 없으면 만든다)
+-- ============================================================
+
+-- 결제 요청: 판매자가 보낸 결제 요청의 구매자·금액·만료. 승인은 이 값으로만 처리한다
+CREATE TABLE payment_orders (
+    payment_order_id BIGINT      NOT NULL AUTO_INCREMENT,
+    product_id       BIGINT      NOT NULL,
+    room_id          BIGINT      NOT NULL,
+    buyer_id         BIGINT      NOT NULL,
+    seller_id        BIGINT      NOT NULL,
+    amount           BIGINT      NOT NULL,
+    status           VARCHAR(20) NOT NULL,
+    expires_at       DATETIME(6) NOT NULL,
+    created_at       DATETIME(6) NOT NULL,
+    updated_at       DATETIME(6) NOT NULL,
+
+    PRIMARY KEY (payment_order_id),
+    KEY idx_payment_orders_product_status (product_id, status),
+    FOREIGN KEY (product_id) REFERENCES products (product_id),
+    FOREIGN KEY (room_id) REFERENCES chat_rooms (room_id),
+    FOREIGN KEY (buyer_id) REFERENCES users (user_id),
+    FOREIGN KEY (seller_id) REFERENCES users (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+-- 상품 검색용 FULLTEXT(ngram). ProductFullTextSearch가 기동 때 없으면 같은 문장으로 만든다
+-- (끄려면 app.search.fulltext.auto-create=false 로 두고 이 문장을 직접 실행)
+ALTER TABLE products ADD FULLTEXT INDEX ft_products_search
+    (title, description, metadata_brand, metadata_product_name, metadata_model_name, metadata_search_aliases)
+    WITH PARSER ngram;

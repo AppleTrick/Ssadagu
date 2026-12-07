@@ -52,6 +52,9 @@ class ProductServiceTest {
     private ProductMetadataAsyncService metadataAsyncService;
 
     @Mock
+    private com.twotwo.ssadagu.domain.product.repository.ProductFullTextSearch productFullTextSearch;
+
+    @Mock
     private com.twotwo.ssadagu.domain.chat.repository.ChatRoomRepository chatRoomRepository;
 
     @Mock
@@ -304,5 +307,52 @@ class ProductServiceTest {
 
         assertThatThrownBy(() -> productService.updateProduct(1L, request, null, 1L))
                 .isInstanceOf(BusinessException.class);
+    }
+
+    private Product searchable(long id, String title) {
+        User seller = User.builder().build();
+        ReflectionTestUtils.setField(seller, "id", 9L);
+        Product p = Product.builder().seller(seller).title(title).price(1000L).status("ON_SALE")
+                .images(new java.util.ArrayList<>()).build();
+        ReflectionTestUtils.setField(p, "id", id);
+        return p;
+    }
+
+    @Test
+    @DisplayName("AI 검색 조건이 0건이면 FULLTEXT 관련도 순서대로 보여 준다")
+    void aiSearch_fallsBackToFullTextInRelevanceOrder() {
+        given(aiMetadataService.buildSearchFilter(anyString()))
+                .willReturn(com.twotwo.ssadagu.domain.product.dto.SearchFilterDto.empty());
+        given(productRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class), any(org.springframework.data.domain.Pageable.class)))
+                .willReturn(org.springframework.data.domain.Page.empty());
+        given(productFullTextSearch.isAvailable()).willReturn(true);
+        given(productFullTextSearch.search(anyString(), isNull(), isNull(), isNull(), eq(0), eq(21)))
+                .willReturn(List.of(3L, 1L));
+        given(productRepository.findAllById(List.of(3L, 1L)))
+                .willReturn(List.of(searchable(1L, "맥북 에어"), searchable(3L, "맥북 프로")));
+        given(chatRoomRepository.countByProductIds(anyList())).willReturn(List.of());
+
+        com.twotwo.ssadagu.domain.product.dto.ProductPageResponse res =
+                productService.aiSearchProducts("맥북 프로", null, 0, 20, null);
+
+        assertThat(res.content()).extracting(ProductResponseDto::getId).containsExactly(3L, 1L);
+        assertThat(res.hasNext()).isFalse();
+    }
+
+    @Test
+    @DisplayName("FULLTEXT를 못 쓰면 단어별 LIKE로 다시 찾는다 (문장 통째 LIKE가 아니라)")
+    void aiSearch_fallsBackToTokenLikeWithoutFullText() {
+        given(aiMetadataService.buildSearchFilter(anyString()))
+                .willReturn(com.twotwo.ssadagu.domain.product.dto.SearchFilterDto.empty());
+        given(productRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class), any(org.springframework.data.domain.Pageable.class)))
+                .willReturn(org.springframework.data.domain.Page.empty())
+                .willReturn(new org.springframework.data.domain.PageImpl<>(List.of(searchable(5L, "맥북 프로 14"))));
+        given(productFullTextSearch.isAvailable()).willReturn(false);
+        given(chatRoomRepository.countByProductIds(anyList())).willReturn(List.of());
+
+        com.twotwo.ssadagu.domain.product.dto.ProductPageResponse res =
+                productService.aiSearchProducts("맥북 프로", null, 0, 20, null);
+
+        assertThat(res.content()).extracting(ProductResponseDto::getId).containsExactly(5L);
     }
 }
