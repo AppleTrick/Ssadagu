@@ -52,9 +52,10 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleException(Exception e) {
         log.error("Internal Server Error: ", e);
+        // 내부 예외 메시지(SQL, 외부 API 응답 등)를 그대로 내보내지 않는다. 자세한 내용은 서버 로그에서 본다.
         return ResponseEntity
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(ApiResponse.error(e.getMessage()));
+                .body(ApiResponse.error("서버 내부 오류가 발생했습니다."));
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)

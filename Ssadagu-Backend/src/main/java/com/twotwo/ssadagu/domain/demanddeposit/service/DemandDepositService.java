@@ -23,7 +23,8 @@ import java.util.Map;
 public class DemandDepositService {
 
     private final SsafyHeaderUtil ssafyHeaderUtil;
-    private final RestTemplate restTemplate = new RestTemplate();
+    // AppConfig 빈을 쓴다 (연결·응답 타임아웃이 걸려 있어 금융망이 멈춰도 요청 스레드가 묶이지 않는다)
+    private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper()
             .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
@@ -102,7 +103,7 @@ public class DemandDepositService {
 
         HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, httpHeaders);
 
-        log.info("[Demand Deposit] 계좌 단건 조회 요청 - accountNo: {}", cleanAccountNo);
+        log.info("[Demand Deposit] 계좌 단건 조회 요청 - accountNo: {}", com.twotwo.ssadagu.global.util.LogMask.account(cleanAccountNo));
         try {
             ResponseEntity<SsafyApiResponse<Map<String, Object>>> response = restTemplate.exchange(
                     url, HttpMethod.POST, entity, new ParameterizedTypeReference<SsafyApiResponse<Map<String, Object>>>() {});
@@ -149,7 +150,7 @@ public class DemandDepositService {
 
         HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, httpHeaders);
 
-        log.info("[Demand Deposit] 계좌 거래내역 조회 요청 - accountNo: {}", accountNo);
+        log.info("[Demand Deposit] 계좌 거래내역 조회 요청 - accountNo: {}", com.twotwo.ssadagu.global.util.LogMask.account(accountNo));
         ResponseEntity<SsafyApiResponse<Map<String, Object>>> response = restTemplate.exchange(
                 url, HttpMethod.POST, entity, new ParameterizedTypeReference<SsafyApiResponse<Map<String, Object>>>() {});
         return response.getBody();
@@ -189,7 +190,7 @@ public class DemandDepositService {
 
         HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, httpHeaders);
 
-        log.info("[Demand Deposit] 계좌 이체 요청 - From: {}, To: {}, Amount: {}", withdrawalAccountNo, depositAccountNo, transactionBalance);
+        log.info("[Demand Deposit] 계좌 이체 요청 - From: {}, To: {}, Amount: {}", com.twotwo.ssadagu.global.util.LogMask.account(withdrawalAccountNo), com.twotwo.ssadagu.global.util.LogMask.account(depositAccountNo), transactionBalance);
         ResponseEntity<SsafyApiResponse<List<Map<String, Object>>>> response = restTemplate.exchange(
                 url, HttpMethod.POST, entity, new ParameterizedTypeReference<SsafyApiResponse<List<Map<String, Object>>>>() {});
         return response.getBody();
@@ -220,7 +221,7 @@ public class DemandDepositService {
 
         HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, httpHeaders);
 
-        log.info("[Demand Deposit] 계좌 입금 요청 - To: {}, Amount: {}", accountNo, transactionBalance);
+        log.info("[Demand Deposit] 계좌 입금 요청 - To: {}, Amount: {}", com.twotwo.ssadagu.global.util.LogMask.account(accountNo), transactionBalance);
         ResponseEntity<SsafyApiResponse<Map<String, Object>>> response = restTemplate.exchange(
                 url, HttpMethod.POST, entity, new ParameterizedTypeReference<SsafyApiResponse<Map<String, Object>>>() {});
         return response.getBody();

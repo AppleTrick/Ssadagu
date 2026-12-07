@@ -20,7 +20,8 @@ import java.util.Map;
 public class UserKeyService {
 
     private final SsafyHeaderUtil ssafyHeaderUtil;
-    private final RestTemplate restTemplate = new RestTemplate();
+    // AppConfig 빈을 쓴다 (연결·응답 타임아웃이 걸려 있어 금융망이 멈춰도 요청 스레드가 묶이지 않는다)
+    private final RestTemplate restTemplate;
 
     @Value("${ssafy.api.base-url}")
     private String baseUrl;
@@ -50,7 +51,7 @@ public class UserKeyService {
         HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, httpHeaders);
 
         try {
-            log.info("[UserKey] 금융망 회원가입 (MEMBER_01) 요청 - email: {}", email);
+            log.info("[UserKey] 금융망 회원가입 (MEMBER_01) 요청 - email: {}", com.twotwo.ssadagu.global.util.LogMask.email(email));
             ResponseEntity<Map> response = restTemplate.postForEntity(url, entity, Map.class);
             Map<String, Object> body = response.getBody();
             if (body != null && body.containsKey("userKey")) {

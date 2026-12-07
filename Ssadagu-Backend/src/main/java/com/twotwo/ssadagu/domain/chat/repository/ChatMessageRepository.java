@@ -28,6 +28,7 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
 
     // 읽음 처리 - 해당 방의 내가 받은 메시지 전부 읽음 처리
     @Modifying
-    @Query("UPDATE ChatMessage m SET m.isRead = true WHERE m.roomId = :roomId AND m.isRead = false")
-    int markAllAsRead(@Param("roomId") Long roomId);
+    @Query("UPDATE ChatMessage m SET m.isRead = true WHERE m.roomId = :roomId AND m.isRead = false "
+            + "AND (m.senderId IS NULL OR m.senderId <> :readerId)")
+    int markAllAsRead(@Param("roomId") Long roomId, @Param("readerId") Long readerId);
 }

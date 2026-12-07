@@ -67,7 +67,8 @@ class TransactionServiceTest {
 
         // then
         assertThat(product.getStatus()).isEqualTo("TRADING");
-        verify(chatMessageService, times(1)).sendSystemMessage(any(), any(), any());
+        // 결제 요청 말풍선은 프론트가 STOMP로 보낸다 (서버는 상태만 바꾼다)
+        verify(chatMessageService, never()).sendSystemMessage(any(), any(), any());
     }
 
     @Test

@@ -16,4 +16,7 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     // 전체 거래 내역 조회 (페이징 지원)
     @org.springframework.data.jpa.repository.Query("select t from Transaction t where t.buyer.id = :userId or t.seller.id = :userId")
     Page<Transaction> findByUserId(Long userId, Pageable pageable);
+
+    // 거래가 한 번이라도 생긴 상품인지 (판매자가 상태를 되돌리지 못하게 막는 데 쓴다)
+    boolean existsByProductId(Long productId);
 }

@@ -1,10 +1,11 @@
 package com.twotwo.ssadagu.domain.demanddeposit.controller;
 
-import com.twotwo.ssadagu.domain.account.repository.UserAccountRepository;
 import com.twotwo.ssadagu.domain.demanddeposit.dto.DemandDepositAccountCreateRequestDto;
 import com.twotwo.ssadagu.domain.demanddeposit.dto.DemandDepositAccountDepositRequestDto;
 import com.twotwo.ssadagu.domain.demanddeposit.service.DemandDepositService;
 import com.twotwo.ssadagu.global.dto.SsafyApiResponse;
+import com.twotwo.ssadagu.global.error.BusinessException;
+import com.twotwo.ssadagu.global.error.ErrorCode;
 import com.twotwo.ssadagu.global.response.ApiResponse;
 import com.twotwo.ssadagu.global.security.CustomUserDetails;
 import io.swagger.v3.oas.annotations.Operation;
@@ -23,16 +24,22 @@ import java.util.Map;
 public class DemandDepositController {
 
     private final DemandDepositService demandDepositService;
-    private final UserAccountRepository userAccountRepository;
 
+    /**
+     * 금융망 호출에는 로그인한 사용자 본인의 userKey만 쓴다.
+     * 예전에는 비로그인 요청이면 계좌번호로 계좌 주인의 userKey를 찾아 대신 호출했다.
+     * 그러면 계좌번호만 알아도 남의 잔액·거래내역(1원 인증 번호 포함)을 볼 수 있었다.
+     */
     private String resolveUserKey(String accountNo, CustomUserDetails userDetails) {
-        if (userDetails != null && userDetails.getUser() != null) {
-            return userDetails.getUser().getUserKey();
+        if (userDetails == null || userDetails.getUser() == null) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
-        String cleanAccountNo = accountNo != null ? accountNo.replaceAll("[^0-9]", "") : "";
-        return userAccountRepository.findByAccountNumber(cleanAccountNo)
-                .map(account -> account.getUser().getUserKey())
-                .orElse(null);
+        String userKey = userDetails.getUser().getUserKey();
+        // userKey가 비면 서비스가 공용 키로 대신 호출하므로 여기서 막는다
+        if (userKey == null || userKey.isBlank()) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+        return userKey;
     }
 
     @Operation(summary = "수시입출금 계좌 생성", description = "금융망 API를 통해 수시입출금 상품에 가입하고 계좌를 생성합니다.")
@@ -41,7 +48,7 @@ public class DemandDepositController {
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @RequestBody DemandDepositAccountCreateRequestDto requestDto) {
         
-        String userKey = (userDetails != null) ? userDetails.getUser().getUserKey() : null;
+        String userKey = resolveUserKey(null, userDetails);
         SsafyApiResponse<Map<String, Object>> response = demandDepositService.createAccount(
                 requestDto.getAccountTypeUniqueNo(), 
                 userKey);

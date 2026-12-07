@@ -43,10 +43,12 @@ public class Product extends BaseEntity {
     private String status;
 
     @Column(name = "wish_count", nullable = false)
-    private Integer wishCount;
+    @Builder.Default
+    private Integer wishCount = 0;
 
     @Column(name = "chat_count", nullable = false)
-    private Integer chatCount;
+    @Builder.Default
+    private Integer chatCount = 0;
 
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;

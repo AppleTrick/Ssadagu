@@ -4,18 +4,25 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestTemplate;
+
+import java.time.Duration;
 
 @Configuration
 public class AppConfig {
 
     /**
-     * RestTemplate Bean 설정
-     * HTTP 요청을 위한 RestTemplate을 빈으로 등록합니다.
+     * 외부 호출(SSAFY 금융망, LLM)에 쓰는 RestTemplate.
+     * 기본 RestTemplate은 타임아웃이 없어 상대 서버가 멈추면 요청 스레드가 무한정 기다린다.
+     * 연결 3초, 응답 30초(LLM 이미지 분석이 길 때를 감안)로 제한한다.
      */
     @Bean
     public RestTemplate restTemplate() {
-        return new RestTemplate();
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(3));
+        factory.setReadTimeout(Duration.ofSeconds(30));
+        return new RestTemplate(factory);
     }
 
     /**

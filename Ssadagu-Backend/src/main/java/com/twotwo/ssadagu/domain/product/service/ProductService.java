@@ -41,10 +41,15 @@ public class ProductService {
     private final AIMetadataService aiMetadataService;
     private final ProductMetadataAsyncService metadataAsyncService;
     private final ChatRoomRepository chatRoomRepository;
+    private final com.twotwo.ssadagu.domain.transaction.repository.TransactionRepository transactionRepository;
 
+    /** 판매자가 직접 고를 수 있는 상태. TRADING은 결제 요청으로만, DELETED는 삭제로만 바뀐다. */
+    private static final Set<String> SELLER_SETTABLE_STATUS = Set.of("ON_SALE", "RESERVED", "SOLD");
+
+    /** @param sellerId 로그인 사용자 id. 요청 본문의 sellerId는 쓰지 않는다 (남의 이름으로 등록 방지). */
     @Transactional
-    public ProductResponseDto createProduct(ProductCreateRequestDto request, List<org.springframework.web.multipart.MultipartFile> imageFiles) {
-        User seller = userRepository.findById(request.getSellerId())
+    public ProductResponseDto createProduct(ProductCreateRequestDto request, List<org.springframework.web.multipart.MultipartFile> imageFiles, Long sellerId) {
+        User seller = userRepository.findById(sellerId)
                 .orElseThrow(() -> new com.twotwo.ssadagu.global.error.BusinessException(com.twotwo.ssadagu.global.error.ErrorCode.USER_NOT_FOUND));
 
         Product product = Product.builder()
@@ -141,6 +146,17 @@ public class ProductService {
 
         if (!product.getSeller().getId().equals(currentUserId)) {
             throw new com.twotwo.ssadagu.global.error.BusinessException(com.twotwo.ssadagu.global.error.ErrorCode.NOT_PRODUCT_SELLER);
+        }
+
+        // 상태 변경 검사: 판매자는 ON_SALE·RESERVED·SOLD만 고를 수 있고,
+        // 결제가 진행 중(TRADING)이거나 거래 기록이 있는 상품은 상태를 바꿀 수 없다
+        String requested = request.getStatus();
+        if (requested != null && !requested.equals(product.getStatus())) {
+            if (!SELLER_SETTABLE_STATUS.contains(requested)
+                    || "TRADING".equals(product.getStatus())
+                    || transactionRepository.existsByProductId(productId)) {
+                throw new com.twotwo.ssadagu.global.error.BusinessException(com.twotwo.ssadagu.global.error.ErrorCode.INVALID_INPUT_VALUE);
+            }
         }
 
         product.update(

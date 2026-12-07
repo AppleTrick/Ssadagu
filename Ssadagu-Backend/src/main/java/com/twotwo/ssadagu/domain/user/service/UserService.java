@@ -67,11 +67,11 @@ public class UserService {
                 java.util.Map<String, Object> rec = accountResponse.getRec();
                 if (rec.containsKey("accountNo")) {
                     accountNo = (String) rec.get("accountNo");
-                    log.info("[Signup] 성공적으로 계좌가 생성되었습니다. User Email: {}, AccountNo: {}", requestDto.getEmail(),
-                            accountNo);
+                    log.info("[Signup] 성공적으로 계좌가 생성되었습니다. User Email: {}, AccountNo: {}", com.twotwo.ssadagu.global.util.LogMask.email(requestDto.getEmail()),
+                            com.twotwo.ssadagu.global.util.LogMask.account(accountNo));
                 }
             } else {
-                log.warn("[Signup] 계좌 생성 응답 형식이 예상과 다릅니다. Response: {}", accountResponse);
+                log.warn("[Signup] 계좌 생성 응답 형식이 예상과 다릅니다.");
             }
         } catch (Exception e) {
             log.error("[Signup] 회원가입 중 계좌 자동 생성 실패 (에러무시): {}", e.getMessage());
@@ -102,7 +102,7 @@ public class UserService {
                     .verifiedStatus("PENDING")
                     .build();
             userAccountRepository.save(account);
-            log.info("[Signup] DB에 계좌 정보가 정상적으로 등록되었습니다. User: {}, AccountNo: {}", savedUser.getEmail(), accountNo);
+            log.info("[Signup] DB에 계좌 정보가 정상적으로 등록되었습니다. User: {}, AccountNo: {}", com.twotwo.ssadagu.global.util.LogMask.email(savedUser.getEmail()), com.twotwo.ssadagu.global.util.LogMask.account(accountNo));
         }
 
         return UserResponseDto.from(savedUser, null, accountNo);

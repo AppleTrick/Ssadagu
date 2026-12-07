@@ -85,7 +85,7 @@ class ProductControllerTest {
                 org.springframework.mock.web.MockMultipartFile imagePart = new org.springframework.mock.web.MockMultipartFile(
                                 "images", "test.jpg", "image/jpeg", "test image content".getBytes());
 
-                given(productService.createProduct(any(ProductCreateRequestDto.class), any())).willReturn(response);
+                given(productService.createProduct(any(ProductCreateRequestDto.class), any(), eq(1L))).willReturn(response);
 
                 // when & then
                 mockMvc.perform(multipart("/api/v1/products")

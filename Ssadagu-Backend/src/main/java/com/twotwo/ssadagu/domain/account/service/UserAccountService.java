@@ -66,9 +66,10 @@ public class UserAccountService {
         String summary = "SSADAGU" + randomCode;
 
         try {
-            log.info("[1원 송금 요청] 계좌번호: {}, 입금자명: {}", requestDto.getAccountNumber(), summary);
+            log.info("[1원 송금 요청] 계좌: {}", com.twotwo.ssadagu.global.util.LogMask.account(requestDto.getAccountNumber()));
             demandDepositService.updateDeposit(requestDto.getAccountNumber(), 1L, summary, user.getUserKey());
-            log.info("[1원 송금 완료] 계좌번호: {}, 인증코드: {}", requestDto.getAccountNumber(), randomCode);
+            // 인증코드는 로그에 남기지 않는다 (로그를 볼 수 있는 사람이 남의 계좌를 인증할 수 있다)
+            log.info("[1원 송금 완료] 계좌: {}", com.twotwo.ssadagu.global.util.LogMask.account(requestDto.getAccountNumber()));
         } catch (Exception e) {
             log.error("[1원 송금 오류] 1원 이체 실패: {}", e.getMessage());
             throw new IllegalArgumentException("금융망 연동 오류: 유효한 계좌번호인지 확인해주세요.", e);

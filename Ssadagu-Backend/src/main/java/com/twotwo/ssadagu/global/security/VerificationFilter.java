@@ -32,8 +32,7 @@ public class VerificationFilter extends OncePerRequestFilter {
             "/api/v1/demand-deposits/accounts/*/transactions", // 계좌 인증 중 거래내역 확인 허용
             "/swagger-ui/**",
             "/v3/api-docs/**",
-            "/error",
-            "/api/v1/chat/test/**");
+            "/error");
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)

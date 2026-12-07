@@ -27,6 +27,9 @@ public enum ErrorCode {
     PRODUCT_ALREADY_SOLD(HttpStatus.BAD_REQUEST, "P004", "이미 판매 완료된 상품입니다."),
     PRODUCT_NOT_TRADING(HttpStatus.BAD_REQUEST, "P005", "거래 중인 상품이 아닙니다."),
 
+    // Chat
+    CHAT_ROOM_NOT_FOUND(HttpStatus.NOT_FOUND, "C001", "채팅방을 찾을 수 없습니다."),
+
     // Account & Transaction
     ACCOUNT_NOT_FOUND(HttpStatus.NOT_FOUND, "A001", "계좌 정보를 찾을 수 없습니다."),
     INSUFFICIENT_BALANCE(HttpStatus.BAD_REQUEST, "A002", "계좌 잔고가 부족합니다."),

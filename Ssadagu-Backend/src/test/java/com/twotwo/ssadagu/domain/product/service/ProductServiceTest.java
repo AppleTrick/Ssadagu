@@ -48,6 +48,26 @@ class ProductServiceTest {
     @Mock
     private AIMetadataService aiMetadataService;
 
+    @Mock
+    private ProductMetadataAsyncService metadataAsyncService;
+
+    @Mock
+    private com.twotwo.ssadagu.domain.chat.repository.ChatRoomRepository chatRoomRepository;
+
+    @Mock
+    private com.twotwo.ssadagu.domain.transaction.repository.TransactionRepository transactionRepository;
+
+    @org.junit.jupiter.api.BeforeEach
+    void startSynchronization() {
+        // createProduct는 커밋 후 작업을 등록하므로 테스트에서도 트랜잭션 동기화를 켜 둔다
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearSynchronization() {
+        org.springframework.transaction.support.TransactionSynchronizationManager.clear();
+    }
+
     @Test
     @DisplayName("상품을 성공적으로 생성한다.")
     void createProduct() {
@@ -69,10 +89,9 @@ class ProductServiceTest {
 
         given(userRepository.findById(1L)).willReturn(Optional.of(seller));
         given(productRepository.save(any(Product.class))).willReturn(product);
-        given(aiMetadataService.generateMetadata(any(), any(), any(), any(), any(), any())).willReturn(null);
 
         // when
-        ProductResponseDto response = productService.createProduct(request, null);
+        ProductResponseDto response = productService.createProduct(request, null, 1L);
 
         // then
         assertThat(response.getId()).isEqualTo(100L);
@@ -171,7 +190,6 @@ class ProductServiceTest {
         ReflectionTestUtils.setField(product, "id", 1L);
 
         given(productRepository.findById(1L)).willReturn(Optional.of(product));
-        given(aiMetadataService.generateMetadata(any(), any(), any(), any(), any(), any())).willReturn(null);
         given(productWishRepository.existsByUserIdAndProductId(1L, 1L)).willReturn(false);
 
         ProductUpdateRequestDto request = new ProductUpdateRequestDto(
@@ -252,8 +270,39 @@ class ProductServiceTest {
                 org.mockito.Mockito.mock(org.springframework.web.multipart.MultipartFile.class),
                 org.mockito.Mockito.mock(org.springframework.web.multipart.MultipartFile.class),
                 org.mockito.Mockito.mock(org.springframework.web.multipart.MultipartFile.class)
-        )))
+        ), 1L))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_INPUT_VALUE);
+    }
+
+    @Test
+    @DisplayName("결제가 진행 중인 상품은 판매자가 상태를 바꿀 수 없다")
+    void updateProduct_blockStatusChangeWhileTrading() {
+        User seller = User.builder().build();
+        ReflectionTestUtils.setField(seller, "id", 1L);
+        Product product = Product.builder().seller(seller).title("t").price(1000L).status("TRADING").build();
+        ReflectionTestUtils.setField(product, "id", 1L);
+        given(productRepository.findById(1L)).willReturn(Optional.of(product));
+
+        ProductUpdateRequestDto request = new ProductUpdateRequestDto(null, null, null, null, null, "ON_SALE", null);
+
+        assertThatThrownBy(() -> productService.updateProduct(1L, request, null, 1L))
+                .isInstanceOf(BusinessException.class);
+        assertThat(product.getStatus()).isEqualTo("TRADING");
+    }
+
+    @Test
+    @DisplayName("판매자는 TRADING·DELETED 같은 상태를 직접 고를 수 없다")
+    void updateProduct_rejectServerOnlyStatus() {
+        User seller = User.builder().build();
+        ReflectionTestUtils.setField(seller, "id", 1L);
+        Product product = Product.builder().seller(seller).title("t").price(1000L).status("ON_SALE").build();
+        ReflectionTestUtils.setField(product, "id", 1L);
+        given(productRepository.findById(1L)).willReturn(Optional.of(product));
+
+        ProductUpdateRequestDto request = new ProductUpdateRequestDto(null, null, null, null, null, "TRADING", null);
+
+        assertThatThrownBy(() -> productService.updateProduct(1L, request, null, 1L))
+                .isInstanceOf(BusinessException.class);
     }
 }

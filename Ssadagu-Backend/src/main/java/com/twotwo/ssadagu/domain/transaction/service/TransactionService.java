@@ -101,8 +101,8 @@ public class TransactionService {
         // 1. SSAFY 금융망 이체 실행 (요청된 결제 금액 사용)
         try {
             Long transferAmount = request.getAmount();
-            log.info("[Transaction Debug] 이체 요청 정보 - 구매자계좌: {}, 판매자계좌: {}, 금액: {}, UserKey: {}", 
-                buyerAccount.getAccountNumber(), sellerAccount.getAccountNumber(), transferAmount, buyer.getUserKey());
+            log.info("[Transaction] 이체 요청 - 구매자계좌: {}, 판매자계좌: {}, 금액: {}",
+                com.twotwo.ssadagu.global.util.LogMask.account(buyerAccount.getAccountNumber()), com.twotwo.ssadagu.global.util.LogMask.account(sellerAccount.getAccountNumber()), transferAmount);
 
             SsafyApiResponse<List<Map<String, Object>>> apiResponse = demandDepositService.updateTransfer(
                     sellerAccount.getAccountNumber(), "싸다구 판매대금",
