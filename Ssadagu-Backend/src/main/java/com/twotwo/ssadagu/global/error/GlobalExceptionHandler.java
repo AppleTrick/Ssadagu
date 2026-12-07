@@ -14,13 +14,14 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    /** 예외에 따로 넣은 안내 문구가 있으면 그것을 보여 준다 (없으면 ErrorCode 기본 문구) */
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiResponse<Void>> handleBusinessException(BusinessException e) {
         ErrorCode errorCode = e.getErrorCode();
-        log.error("BusinessException: {} - {}", errorCode.getCode(), errorCode.getMessage());
+        log.warn("BusinessException: {} - {}", errorCode.getCode(), e.getMessage());
         return ResponseEntity
                 .status(errorCode.getStatus())
-                .body(ApiResponse.error(errorCode.getMessage()));
+                .body(ApiResponse.error(e.getMessage()));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

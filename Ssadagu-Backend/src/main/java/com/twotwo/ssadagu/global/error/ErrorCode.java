@@ -33,10 +33,11 @@ public enum ErrorCode {
     // Account & Transaction
     ACCOUNT_NOT_FOUND(HttpStatus.NOT_FOUND, "A001", "계좌 정보를 찾을 수 없습니다."),
     INSUFFICIENT_BALANCE(HttpStatus.BAD_REQUEST, "A002", "계좌 잔고가 부족합니다."),
-    TRANSACTION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "T001", "금융망 이체 처리에 실패했습니다."),
+    TRANSACTION_FAILED(HttpStatus.BAD_GATEWAY, "T001", "금융망 이체 처리에 실패했습니다."),
     TRANSACTION_NOT_FOUND(HttpStatus.NOT_FOUND, "T002", "거래 내역을 찾을 수 없습니다."),
     INVALID_TRANSACTION_AMOUNT(HttpStatus.BAD_REQUEST, "T003", "결제 요청 금액과 일치하지 않습니다."),
     PAYMENT_ORDER_EXPIRED(HttpStatus.BAD_REQUEST, "T004", "결제 요청 시간이 지났습니다. 판매자에게 다시 요청해 주세요."),
+    PAYMENT_IN_PROGRESS(HttpStatus.CONFLICT, "T005", "결제를 처리하고 있습니다. 잠시 후 거래 내역을 확인해 주세요."),
 
     // Global
     INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "G001", "서버 내부 오류가 발생했습니다."),

@@ -59,6 +59,8 @@ class TransactionServiceTest {
     private DemandDepositService demandDepositService;
     @Mock
     private PaymentOrderRepository paymentOrderRepository;
+    @Mock
+    private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
 
     private User seller;
     private User buyer;
@@ -71,11 +73,16 @@ class TransactionServiceTest {
         buyer = User.builder().id(2L).userKey("buyer-key").build();
         product = Product.builder().id(100L).seller(seller).price(10000L).status("ON_SALE").build();
         room = ChatRoom.builder().id(5L).product(product).buyer(buyer).seller(seller).build();
+        // 트랜잭션 템플릿은 받은 작업을 그대로 실행
+        org.mockito.Mockito.lenient().when(transactionTemplate.execute(any()))
+                .thenAnswer(inv -> ((org.springframework.transaction.support.TransactionCallback<?>) inv.getArgument(0)).doInTransaction(null));
     }
+
+    private PaymentOrder currentOrder;
 
     private PaymentOrder pendingOrder(long amount, LocalDateTime expiresAt) {
         product.reserve();
-        return PaymentOrder.builder().id(7L).product(product).room(room).buyer(buyer).seller(seller)
+        return currentOrder = PaymentOrder.builder().id(7L).product(product).room(room).buyer(buyer).seller(seller)
                 .amount(amount).status(PaymentOrder.PENDING).expiresAt(expiresAt).build();
     }
 
@@ -86,6 +93,8 @@ class TransactionServiceTest {
                 .build();
         given(demandDepositService.updateTransfer(any(), any(), any(), any(), any(), any())).willReturn(ok);
         given(transactionRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+        given(paymentOrderRepository.markProcessing(7L)).willReturn(1);
+        org.mockito.Mockito.lenient().when(paymentOrderRepository.findById(7L)).thenAnswer(inv -> Optional.of(currentOrder));
         given(userAccountRepository.findByUserId(1L)).willReturn(Optional.of(UserAccount.builder().accountNumber("333-444").build()));
         given(userAccountRepository.findByUserId(2L)).willReturn(Optional.of(UserAccount.builder().accountNumber("111-222").build()));
     }
@@ -206,6 +215,7 @@ class TransactionServiceTest {
         given(paymentOrderRepository.findFirstByProductIdAndStatusOrderByIdDesc(100L, PaymentOrder.PENDING)).willReturn(Optional.of(order));
         given(userAccountRepository.findByUserId(1L)).willReturn(Optional.of(UserAccount.builder().accountNumber("333-444").build()));
         given(userAccountRepository.findByUserId(2L)).willReturn(Optional.of(UserAccount.builder().accountNumber("111-222").build()));
+        given(paymentOrderRepository.markProcessing(7L)).willReturn(1);
         given(demandDepositService.updateTransfer(any(), any(), any(), any(), any(), any())).willReturn(
                 SsafyApiResponse.<List<Map<String, Object>>>builder()
                         .header(SsafyApiResponse.SsafyHeader.builder().responseCode("A1014").responseMessage("잔액 부족").build())
@@ -216,6 +226,80 @@ class TransactionServiceTest {
 
         assertThat(e.getMessage()).contains("잔액 부족").doesNotContain("111-222").doesNotContain("333-444");
         assertThat(product.getStatus()).isEqualTo("TRADING");
+        verify(paymentOrderRepository).revertToPending(7L);
+    }
+
+    @Test
+    @DisplayName("결제 승인: 이체 성공 직후 금융망 거래 번호를 따로 저장한다")
+    void approvePayment_recordsBankTxBeforeCompleting() {
+        PaymentOrder order = pendingOrder(8000L, LocalDateTime.now().plusHours(1));
+        given(productRepository.findByIdWithLock(100L)).willReturn(Optional.of(product));
+        given(paymentOrderRepository.findFirstByProductIdAndStatusOrderByIdDesc(100L, PaymentOrder.PENDING)).willReturn(Optional.of(order));
+        transferSucceeds();
+
+        transactionService.approvePayment(TransactionRequestDto.builder().productId(100L).build(), 2L);
+
+        org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(paymentOrderRepository, demandDepositService, transactionRepository);
+        inOrder.verify(paymentOrderRepository).markProcessing(7L);
+        inOrder.verify(demandDepositService).updateTransfer(any(), any(), any(), any(), any(), any());
+        inOrder.verify(paymentOrderRepository).recordTransferred(7L, "TX12345");
+        inOrder.verify(transactionRepository).save(any());
+    }
+
+    @Test
+    @DisplayName("결제 승인: 응답 대기 중 끊기면 이체 중으로 남겨 둔다 (되돌리지 않음)")
+    void approvePayment_readTimeoutLeavesProcessing() {
+        PaymentOrder order = pendingOrder(8000L, LocalDateTime.now().plusHours(1));
+        given(productRepository.findByIdWithLock(100L)).willReturn(Optional.of(product));
+        given(paymentOrderRepository.findFirstByProductIdAndStatusOrderByIdDesc(100L, PaymentOrder.PENDING)).willReturn(Optional.of(order));
+        given(userAccountRepository.findByUserId(1L)).willReturn(Optional.of(UserAccount.builder().accountNumber("333-444").build()));
+        given(userAccountRepository.findByUserId(2L)).willReturn(Optional.of(UserAccount.builder().accountNumber("111-222").build()));
+        given(paymentOrderRepository.markProcessing(7L)).willReturn(1);
+        given(demandDepositService.updateTransfer(any(), any(), any(), any(), any(), any()))
+                .willThrow(new org.springframework.web.client.ResourceAccessException("Read timed out",
+                        new java.net.SocketTimeoutException("Read timed out")));
+
+        BusinessException e = assertThrows(BusinessException.class, () -> transactionService.approvePayment(
+                TransactionRequestDto.builder().productId(100L).build(), 2L));
+
+        assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_IN_PROGRESS);
+        verify(paymentOrderRepository, never()).revertToPending(any());
+    }
+
+    @Test
+    @DisplayName("결제 승인: 이미 이체 중인 결제가 있으면 다시 승인하지 않는다")
+    void approvePayment_blockedWhileProcessing() {
+        product.reserve();
+        given(productRepository.findByIdWithLock(100L)).willReturn(Optional.of(product));
+        given(paymentOrderRepository.existsByProductIdAndStatus(100L, PaymentOrder.PROCESSING)).willReturn(true);
+
+        BusinessException e = assertThrows(BusinessException.class, () -> transactionService.approvePayment(
+                TransactionRequestDto.builder().productId(100L).build(), 2L));
+
+        assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_IN_PROGRESS);
+        verify(demandDepositService, never()).updateTransfer(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("정산: 금융망 번호가 있는 이체 중 결제는 거래 기록·판매완료로 마무리, 없는 것은 그대로")
+    void reconcile_completesOnlyTransferred() {
+        PaymentOrder transferred = pendingOrder(8000L, LocalDateTime.now().plusHours(1));
+        transferred.syncProcessing("TX999");
+        Product other = Product.builder().id(200L).seller(seller).price(1L).status("TRADING").build();
+        PaymentOrder unknown = PaymentOrder.builder().id(8L).product(other).room(room).buyer(buyer).seller(seller)
+                .amount(1L).status(PaymentOrder.PROCESSING).expiresAt(LocalDateTime.now()).build();
+        given(paymentOrderRepository.findByStatusAndUpdatedAtBefore(eq(PaymentOrder.PROCESSING), any()))
+                .willReturn(List.of(transferred, unknown));
+        given(productRepository.findByIdWithLock(100L)).willReturn(Optional.of(product));
+        given(transactionRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+
+        int done = transactionService.reconcileProcessing(LocalDateTime.now());
+
+        assertThat(done).isEqualTo(1);
+        assertThat(transferred.getStatus()).isEqualTo(PaymentOrder.APPROVED);
+        assertThat(product.getStatus()).isEqualTo("SOLD");
+        assertThat(unknown.getStatus()).isEqualTo(PaymentOrder.PROCESSING);
+        assertThat(other.getStatus()).isEqualTo("TRADING");
     }
 
     @Test
