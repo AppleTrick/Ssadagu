@@ -1,93 +1,244 @@
 # 싸다구 (SSADAGU)
 
-> "검은 맥북 프로 100만원 이하 미개봉" — 말하듯이 검색하는, 신뢰 기반 중고거래 플랫폼
+<!-- TODO: 로고 또는 대표 이미지 (docs/assets/images/) -->
+
+## 🛒 프로젝트 소개
+
+> "검은 맥북 프로 100만원 이하 미개봉" — 말하듯이 검색하는, **신뢰 기반 중고거래 플랫폼**
+
+분명히 올라와 있는 물건인데 검색하면 안 나온 적 있지 않으신가요?
+판매자는 **"MacBook Pro 미드나이트"** 라고 올리고, 구매자는 **"검정 맥북"** 이라고 검색합니다. 싸다구는 LLM이 검색 문장에서 브랜드·제품명·색상·가격·상태를 뽑아 조건으로 바꿔 찾습니다.
+
+이 사람을 믿고 거래해도 될지 고민할 필요도 없습니다.
+**동네 인증, 1원 송금 계좌 인증, 생체 인증**을 거친 사람만 채팅과 거래를 할 수 있고, 결제는 판매자가 요청한 금액 그대로만 승인됩니다.
 
 🔗 **직접 써보기**: [https://ssadagu.changhee.dev](https://ssadagu.changhee.dev)
 
-<!-- TODO: 메인 화면 / AI 검색 결과 / 채팅 화면 스크린샷 또는 데모 GIF 2~3장 -->
+---
 
-## 어떤 문제를 풀었나요?
+## 📅 프로젝트 기간
 
-### 1. "분명히 올라와 있는 물건인데, 검색하면 안 나온다"
+| 기간 | 내용 |
+|---|---|
+| 2026.02 ~ 2026.04 | 설계, 개발, 홈서버 배포와 CI/CD 구축 |
+| 2026.05 ~ | 운영, AI 검색 실측과 버그 수정, 보안·결제 점검 |
 
-중고거래에서는 같은 물건도 부르는 이름이 제각각입니다. 판매자는 **"MacBook Pro 미드나이트"** 라고 올리고, 구매자는 **"검정 맥북"** 이라고 검색합니다. 검색이 실패하면 그 거래는 그냥 사라집니다.
+자세한 흐름은 [개발 여정](./docs/DEVELOPMENT_HISTORY.md)에 있습니다.
 
-실제로 측정해봤습니다. 같은 상품을 표현만 바꿔 검색한 18개 검색어 중, 기존 키워드(LIKE) 검색이 찾아낸 것은 **0건**이었습니다.
+---
 
-싸다구는 LLM이 검색 문장에서 브랜드·제품명·색상·가격·상태를 추출해 단일 쿼리로 변환합니다.
+## ✨ 주요 기능
+
+### 1. AI 자연어 검색
+
+> 핵심 기술: **LLM Text-to-Filter, JPA Specification, MySQL FULLTEXT(ngram)**
+
+- **문장을 조건으로 바꾸는 검색**
+    - LLM이 검색 문장에서 브랜드·제품명·색상·가격·상태를 뽑아 하나의 쿼리로 만듭니다.
+    - 동의어를 넓혀 찾습니다. 예를 들어 "맥북"은 MacBook과 애플로, "검정"은 블랙과 미드나이트로 넓힙니다.
+
+    ```
+    "검은 맥북 프로 100만원 이하 미개봉"
+     → { brand: "Apple", product: "MacBook Pro", colors: ["검정"], maxPrice: 1000000, condition: "새상품" }
+     → 동의어 확장 → 단일 SQL 쿼리
+    ```
+
+- **검색이 멈추지 않게 하는 장치**
+    - LLM 호출이 실패하면 키워드 검색으로 바꿔 찾습니다.
+    - 조건 검색 결과가 0건이면 FULLTEXT(ngram) 관련도 검색으로 다시 찾습니다.
+- **비용과 속도**
+    - 같은 검색어의 LLM 필터는 1시간 동안 재사용합니다.
+    - 상품 정보 추출은 비동기로 처리하고, 실패한 상품은 10분마다 다시 시도합니다.
+- **안전한 쿼리**
+    - LLM 응답은 JSON으로 받아 타입을 검증합니다.
+    - 정해진 값 목록을 통과한 값만 쿼리에 들어가고, LLM 출력이 SQL에 그대로 들어가는 경로는 없습니다.
+
+### 2. 단계별 신뢰 인증
+
+> 핵심 기술: **JWT, Spring Security, 금융망 API(1원 송금), AES-GCM, HMAC**
 
 ```
-"검은 맥북 프로 100만원 이하 미개봉"
- → { brand: "Apple", product: "MacBook Pro", colors: ["검정"],
-     maxPrice: 1000000, condition: "새상품" }
- → 동의어 확장 (맥북/MacBook/애플, 검정/블랙/미드나이트)
- → 단일 SQL 쿼리
+가입(JWT) → 동네 인증(위치) → 계좌 인증(1원 송금 실명 확인) → 생체 인증(Face ID/지문)
+UNVERIFIED ─────→ VERIFIED ──────→ ACTIVE
+(채팅·거래 불가)   (제한적 이용)     (전체 기능)
 ```
 
-같은 18개 검색어로 재측정한 결과 **15건(83%) 매칭**, 정답 1건과 함정 오답 5건(가격 초과·색상 다름·조건 다름 등)을 섞은 복합조건 테스트에서는 **정밀도·재현율 100%** 를 기록했습니다. → [검증 리포트 전문](./docs/AI_SEARCH_VALIDATION_REPORT.md)
+- **인증 단계에 따른 권한:** 사용자 상태에 따라 채팅과 거래 범위가 열립니다.
+- **계좌 보호**
+    - 계좌번호는 AES-GCM으로 암호화해 저장합니다.
+    - 같은 계좌의 중복 등록은 HMAC 해시로 막습니다.
+    - 1원 인증은 5번 틀리면 다시 요청해야 합니다.
 
-### 2. "이 사람, 믿고 거래해도 될까?"
+### 3. 실시간 채팅
 
-이메일 하나로 가입되는 중고거래 앱은 사기 계정을 무한정 만들 수 있습니다. 싸다구는 거래 권한을 인증 단계에 따라 열어줍니다.
+> 핵심 기술: **WebSocket(STOMP), MySQL, 커서 기반 페이지네이션**
 
-```
-가입(JWT) → 동네 인증(위치 기반) → 계좌 인증(1원 송금 실명 확인) → 생체 인증(Face ID/지문)
-UNVERIFIED ────────→ VERIFIED ─────────→ ACTIVE
-(채팅·거래 불가)      (제한적 이용)        (전체 기능)
-```
+- **9종 메시지:** 텍스트, 이미지, 위치 공유, 결제 요청 등을 주고받는 1:1 채팅입니다.
+- **권한 확인**
+    - 연결할 때 JWT를 확인합니다.
+    - 채팅방은 참여자만 구독할 수 있습니다.
+    - 보낸 사람은 서버가 로그인 정보로 정합니다.
+- **대화 기록:** 커서 기반 페이지네이션으로 이전 대화를 이어서 불러옵니다.
 
-"실제 그 동네에 살고, 실명이 확인된 사람"하고만 거래하게 만드는 것이 목표였습니다.
+### 4. 안전 결제
 
-## 핵심 기능
+> 핵심 기술: **TransactionTemplate, 비관적 잠금, 스케줄러 정산**
 
-- **AI 자연어 검색** — 문장으로 검색하면 LLM이 필터를 자동 구성. 기존 6단계 검색 로직(LIKE 검색 → 필드별 필터 → 결과 병합)을 1단계로 단순화. LLM 호출이 실패해도 키워드 검색으로 자동 폴백되어 검색이 멈추지 않음. 조건 검색이 0건이면 FULLTEXT(ngram) 관련도 검색으로 다시 찾음
-- **4단계 신뢰 인증** — 사용자 상태(`UNVERIFIED → VERIFIED → ACTIVE`)에 따라 채팅·거래 범위 제한. 계좌번호는 AES-GCM 암호화, 같은 계좌 중복 등록은 HMAC 해시로 차단
-- **실시간 채팅** — STOMP WebSocket 기반 1:1 채팅. 텍스트·이미지·위치 공유·결제 요청 등 9종 메시지 타입, 커서 기반 페이지네이션. 연결·구독 모두 JWT와 채팅방 참여 여부 확인
-- **안전 결제** — 판매자의 결제 요청(구매자·금액)을 저장하고 그 내용으로만 승인. 이체는 잠금 밖에서 하고 상태를 단계별로 저장해, 금융망 응답이 늦어도 정산 스케줄러가 마무리
-- **모바일 앱** — React Native(Expo)가 WebView로 웹을 호스팅하고, Face ID/지문 같은 네이티브 전용 기능은 웹↔네이티브 메시지 브릿지로 연결
+- **요청 내용 그대로 승인**
+    - 판매자의 결제 요청(채팅방의 구매자, 합의한 금액, 24시간 만료)을 저장합니다.
+    - 승인은 저장된 내용으로만 합니다.
+- **이체 중 상태 기록**
+    - 상품 잠금 밖에서 이체하고, 이체 전후 상태를 따로 저장합니다.
+    - 금융망 응답이 늦어도 5분마다 도는 정산 작업이 거래를 마무리합니다.
 
-## 만들고 끝이 아니라, 측정하고 고쳤습니다
+### 5. 모바일 앱
 
-배포 후 실제 운영 서버에 정답 세트를 설계해 넣고 검색 품질을 측정했습니다. 그 과정에서 **겉으로는 멀쩡해 보이지만 조용히 실패하고 있던 버그 3건**을 찾아 수정했습니다.
+> 핵심 기술: **Expo(React Native) WebView, 네이티브 브릿지**
+
+- **하이브리드 구조:** 웹을 WebView로 띄우고, Face ID·지문·카메라 같은 네이티브 기능은 메시지 브릿지로 연결합니다.
+- **브릿지 보호:** 브릿지는 싸다구 웹 페이지에서 온 요청에만 응답합니다.
+
+---
+
+## 📏 만들고 끝이 아니라, 측정하고 고쳤습니다
+
+배포 후 운영 서버에 정답 세트를 넣고 검색 품질을 측정했습니다. 그 과정에서 **겉으로는 멀쩡해 보이지만 조용히 실패하던 버그 3건**을 찾아 고쳤습니다.
 
 | 발견한 문제 | 원인 | 수정 후 |
 |---|---|---|
-| "미드나이트" 검색 시 매칭 실패 | 등록은 13색 화이트리스트로 정규화, 검색은 원문 그대로 추출 → 불일치 | 실제 표현 + 정규화 색상 병행 저장 |
-| 브랜드·제품명이 맞아도 결과 0건 | 백엔드가 존재하지 않는 카테고리 코드 기준으로 매칭 | 실제 코드 기준 + 화이트리스트 검증 |
-| 상품 이미지가 안 보임 | 실제 저장소(MinIO)와 다른 가짜 AWS S3 URL 반환 | 실제 공개 경로 반환하도록 수정 |
+| "미드나이트" 검색 시 매칭 실패 | 등록은 13색 목록으로 정규화하고, 검색은 원문 그대로 추출 | 실제 표현과 정규화 색상을 함께 저장 |
+| 브랜드·제품명이 맞아도 결과 0건 | 존재하지 않는 카테고리 코드 기준으로 매칭 | 실제 코드 기준으로 매칭하고 목록 검증 |
+| 상품 이미지가 안 보임 | 실제 저장소(MinIO)와 다른 가짜 AWS S3 URL 반환 | 실제 공개 경로 반환 |
 
-표현 변형 매칭률이 수정 전 28% → 수정 후 **83%** 로 올랐습니다. 또한 LLM rate limit 상황에서 폴백 로직이 실제로 작동하는 것(16건 중 14건 안전 폴백)을 운영 로그로 확인했습니다.
+| 측정 | 결과 |
+|---|---|
+| 표현만 바꾼 검색어 18건 | 기존 키워드 검색 0건 → 수정 후 **15건(83%)** |
+| 정답 1건 + 함정 오답 5건 복합조건 테스트 | 정밀도·재현율 **100%** |
+| LLM 사용량 한도 초과 상황 | 16건 중 14건 키워드 검색으로 안전하게 전환 |
+| 0건 재검색(FULLTEXT) 추가 | 상품 정보 없음 23% → 58%, 있음 60% → 93% ([측정 도구](./tools/search-eval/)) |
 
-## 기술 스택
+→ [AI 검색 검증 리포트](./docs/AI_SEARCH_VALIDATION_REPORT.md)
+
+---
+
+## 🛠 기술 스택
 
 | 영역 | 기술 |
 |---|---|
-| Backend | Spring Boot 4.0.3 (Java 21) · Spring Security · JPA · WebSocket(STOMP) · JWT |
-| Web | Next.js 16 · React 19 · TanStack Query |
-| Mobile | Expo 54 · React Native 0.81 |
-| Data/Infra | MySQL 8 · MinIO(S3 호환) · Docker · Jenkins · Traefik · pnpm + Turborepo |
+| Backend | Java 21 · Spring Boot 4.0.9 · Spring Security · JPA(Hibernate) · WebSocket(STOMP) · JWT |
+| Web | Next.js 16 · React 19 · TanStack Query · FSD 아키텍처 |
+| Mobile | Expo 54 · React Native 0.81 · WebView |
+| AI | LLM API (Groq / Claude 전환 가능) |
+| Data | MySQL 8 (FULLTEXT ngram) · MinIO(S3 호환) |
+| Infra | Docker Compose · Traefik · GitHub Actions(self-hosted) · Jenkins · 홈서버 |
+| Monorepo | pnpm · Turborepo |
 
-## 주요 기술적 의사결정
+---
 
-**채팅에 Redis 대신 MySQL을 쓴 이유** — 중고거래에서 채팅은 거래 성사를 위한 보조 수단이라 메시징 폭증 가능성이 낮고, 거래 기록 보존이 더 중요합니다. Redis 이중화 비용 없이 STOMP 브로드캐스트 + MySQL 영속화로 해결했습니다. 단일 서버 한계와 수평 확장 시 전환 경로(Redis Pub/Sub)까지 문서에 정리했습니다.
+## 🧭 주요 기술적 의사결정
 
-**LLM 출력을 SQL에 안전하게 넣는 방법** — LLM 응답은 JSON으로 받아 타입 검증하고, enum 값은 화이트리스트를 통과해야만 JPA Specification 쿼리에 포함됩니다. LLM 출력이 SQL에 직접 삽입되는 경로가 없습니다.
+| 결정 | 이유 |
+|---|---|
+| 채팅에 Redis 대신 MySQL | 중고거래 채팅은 거래를 위한 보조 수단이라 메시지 폭증 가능성이 낮고, 기록 보존이 더 중요합니다. 수평 확장 시 Redis Pub/Sub 전환 경로를 문서에 남겼습니다. |
+| 0건 재검색에 Elasticsearch 대신 MySQL FULLTEXT | 이미 쓰는 MySQL에 내장돼 있어 서버를 늘리지 않습니다. 기존 결과가 0건일 때만 써서 잘 나오던 결과는 그대로 둡니다. |
+| 결제 승인을 세 단계 트랜잭션으로 분리 | 외부 이체 동안 잠금을 잡지 않고, 중간에 멈춰도 어디까지 갔는지 DB에 남습니다. 메시지 큐는 서버 한 대 규모에 과하다고 판단했습니다. |
+| 계좌 해시를 BCrypt에서 HMAC으로 | BCrypt는 같은 입력도 값이 달라 중복 계좌를 찾지 못합니다. 키 없는 SHA-256은 자릿수가 적은 계좌번호를 모두 대입해 볼 수 있습니다. |
+| 앱을 WebView + 네이티브 브릿지로 | 남은 기간에 전 화면을 네이티브로 다시 만들 수 없어서 웹을 띄우고 필요한 기능만 브릿지로 연결했습니다. |
 
-**FSD(Feature-Sliced Design) 프론트엔드 아키텍처** — `app → views → widgets → features → entities → shared` 단방향 의존 구조로, 채팅 기능을 고칠 때 `features/chat-messaging/` 한 곳만 보면 되도록 응집도를 높였습니다.
+대안 비교와 근거는 [기술 설계 회고록](./docs/TECHNICAL_REPORT.md)과 [개선 설계 결정 기록](./docs/IMPROVEMENT_DECISIONS.md)에 있습니다.
 
-**프론트엔드 성능** — IME 조합 중 레이아웃 쓰래싱을 `requestAnimationFrame` 배치로 해결, `React.memo` 무효화 문제를 `useCallback`으로 해결, React Query `staleTime` 조정으로 불필요한 재요청 제거.
+---
 
-각 결정의 배경, 고려한 대안, 회고는 [docs/TECHNICAL_REPORT.md](./docs/TECHNICAL_REPORT.md)에 정리되어 있습니다.
+## 📁 폴더 구조
 
-## 문서
+<details open>
+<summary><b>📦 Ssadagu (Root)</b></summary>
+
+<pre>
+├── 📁 Ssadagu-Backend/        Spring Boot API 서버
+├── 📁 Ssadagu-Frontend/       pnpm + Turborepo 모노레포 (웹, 앱)
+├── 📁 docs/                   설계·검증·트러블슈팅 문서
+├── 📁 tools/search-eval/      검색 품질 측정 스크립트 (로컬 DB 전용)
+├── 📁 .github/workflows/      홈서버 배포 (GitHub Actions, self-hosted)
+└── 📄 Jenkinsfile
+</pre>
+
+<details>
+<summary><b>☕ Ssadagu-Backend</b> — <code>com.twotwo.ssadagu</code></summary>
+
+<pre>
+├── domain/
+│   ├── auth/            로그인, 토큰 재발급
+│   ├── user/            가입, 사용자 상태(UNVERIFIED → VERIFIED → ACTIVE)
+│   ├── account/         계좌 등록, 1원 송금 인증
+│   ├── demanddeposit/   금융망 API 연동
+│   ├── product/         상품, 찜, AI 메타데이터, AI 검색
+│   │   └── service/     AIMetadataService · SearchFilterCache · ProductMetadataRetryScheduler
+│   ├── chat/            채팅방, 메시지 (STOMP)
+│   └── transaction/     결제 요청·승인·취소, 정산 스케줄러
+└── global/
+    ├── security/        JWT 필터, STOMP 인증(StompAuthInterceptor), 인증 단계 필터
+    ├── config/          보안, WebSocket, S3, Swagger, RestTemplate 설정
+    ├── error/           ErrorCode, 전역 예외 처리
+    ├── service/         S3(MinIO) 업로드
+    └── util/            AES-GCM·HMAC(AesUtil), 로그 마스킹
+</pre>
+</details>
+
+<details>
+<summary><b>⚛️ Ssadagu-Frontend</b></summary>
+
+<pre>
+├── apps/
+│   ├── web/src/                 Next.js (Feature-Sliced Design)
+│   │   ├── app/                 라우팅
+│   │   ├── views/               페이지 (home, product-detail, chat-room, my ...)
+│   │   ├── widgets/             header, product-list, chat-input, bottom-nav ...
+│   │   ├── features/            auth, chat-messaging, create-product, transfer-payment, verify-account ...
+│   │   ├── entities/            user, product, chat, transaction
+│   │   └── shared/              API 클라이언트, 공통 유틸
+│   └── native/                  Expo 앱 (WebView + 생체인증·카메라 브릿지)
+└── packages/
+    ├── shared/                  공통 코드용 패키지 (아직 거의 비어 있음)
+    └── ui/                      공통 UI용 패키지 (아직 거의 비어 있음)
+</pre>
+
+의존 방향은 `app → views → widgets → features → entities → shared` 한 방향입니다. 채팅을 고칠 때는 `features/chat-messaging/`만 보면 됩니다.
+</details>
+
+</details>
+
+---
+
+## 👥 팀원 소개
+
+<!-- TODO: 팀원 6명의 이름, 사진, 담당 역할을 채워 주세요 -->
+
+| 이름 | 역할 |
+|---|---|
+|  |  |
+
+---
+
+## 📚 문서
 
 | 문서 | 내용 |
 |---|---|
 | [시스템 아키텍처](./docs/ARCHITECTURE.md) | 전체 구성도, 핵심 요청 흐름, 배포 파이프라인, 한계와 확장 경로 |
 | [기술 설계 회고록](./docs/TECHNICAL_REPORT.md) | 아키텍처 결정별 배경·대안 비교·회고 |
-| [AI 검색 검증 리포트](./docs/AI_SEARCH_VALIDATION_REPORT.md) | 실측 방법론, 정밀도/재현율, 발견한 버그 |
 | [개선 설계 결정 기록](./docs/IMPROVEMENT_DECISIONS.md) | 권한·결제·검색·계좌 개선에서 비교한 대안과 선택 근거 |
+| [AI 검색 검증 리포트](./docs/AI_SEARCH_VALIDATION_REPORT.md) | 실측 방법론, 정밀도/재현율, 발견한 버그 |
 | [트러블슈팅 사례집](./docs/TROUBLESHOOTING.md) | 버그별 증상 → 추적 → 원인 → 수정 기록 |
 | [개발 여정](./docs/DEVELOPMENT_HISTORY.md) | 커밋 로그로 재구성한 의사결정의 흐름 |
 | [검색 측정 도구](./tools/search-eval/) | 정답 세트로 검색 재현율 측정 (로컬 DB 전용) |
 | [작업 히스토리](./docs/history/) | 날짜별 작업·트러블슈팅 기록 |
+
+---
+
+## 📱 화면 구성
+
+<!-- TODO: docs/assets/에 캡처나 GIF를 넣고 아래 표를 채워 주세요 -->
+
+| AI 검색 | 상품 상세 | 채팅·결제 요청 | 계좌·생체 인증 |
+| :---: | :---: | :---: | :---: |
+|  |  |  |  |
