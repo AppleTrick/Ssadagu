@@ -4,6 +4,10 @@
 
 ## 전체 구성도
 
+![싸다구 아키텍처](./assets/images/ssadagu-architecture-light.png)
+
+데이터 구조는 [ERD](./assets/images/ssadagu-erd-light.png)를 참고하세요. 두 그림의 원본은 [assets/diagrams/](./assets/diagrams/)에 있습니다.
+
 ```
 사용자
  ├─ 웹 브라우저 ──────────────┐

@@ -1,0 +1,124 @@
+erDiagram
+    users ||--o| user_accounts : "계좌 등록"
+    users ||--o{ account_verifications : "1원 인증"
+    user_accounts ||--o{ account_verifications : "인증 시도"
+    users ||--o{ products : "판매"
+    products ||--o{ product_images : "사진"
+    users ||--o{ product_wishes : "찜"
+    products ||--o{ product_wishes : "찜"
+    products ||--o{ chat_rooms : "문의"
+    users ||--o{ chat_rooms : "구매자·판매자"
+    chat_rooms ||--o{ chat_messages : "메시지 (FK 없음)"
+    chat_rooms ||--o{ payment_orders : "결제 요청"
+    products ||--o{ payment_orders : "결제 대상"
+    users ||--o{ payment_orders : "구매자·판매자"
+    products ||--o| transactions : "거래 완료"
+    users ||--o{ transactions : "구매자·판매자"
+
+    users {
+        BIGINT user_id PK
+        VARCHAR email UK
+        VARCHAR password_hash
+        VARCHAR nickname
+        VARCHAR region "동네"
+        VARCHAR status "UNVERIFIED · VERIFIED · ACTIVE"
+        VARCHAR user_key "금융망 사용자 키"
+        VARCHAR secondary_password_hash
+        BOOLEAN is_biometric_enabled
+        DATETIME deleted_at "탈퇴 시각"
+    }
+    user_accounts {
+        BIGINT account_id PK
+        BIGINT user_id FK,UK
+        VARCHAR bank_code
+        VARCHAR account_number "AES-GCM 암호문"
+        VARCHAR account_hash UK "HMAC-SHA256"
+        VARCHAR verified_status
+        DATETIME deleted_at
+    }
+    account_verifications {
+        BIGINT verification_id PK
+        BIGINT account_id FK
+        BIGINT user_id FK
+        INT sent_amount
+        VARCHAR verify_code_hash
+        VARCHAR status
+        INT fail_count "5회 제한"
+        DATETIME expires_at
+    }
+    refresh_tokens {
+        VARCHAR rt_key PK "user_id"
+        VARCHAR rt_value
+    }
+    products {
+        BIGINT product_id PK
+        BIGINT seller_id FK
+        VARCHAR title "FULLTEXT"
+        TEXT description "FULLTEXT"
+        BIGINT price
+        VARCHAR category_code
+        VARCHAR region_name
+        VARCHAR status "ON_SALE · TRADING · SOLD …"
+        INT wish_count
+        INT chat_count
+        JSON metadata "AI 추출 원본"
+        VARCHAR metadata_brand "FULLTEXT"
+        VARCHAR metadata_product_name "FULLTEXT"
+        VARCHAR metadata_canonical_colors
+        TEXT metadata_search_aliases "FULLTEXT"
+        DATETIME deleted_at
+    }
+    product_images {
+        BIGINT image_id PK
+        BIGINT product_id FK
+        VARCHAR image_url
+        INT sort_order
+    }
+    product_wishes {
+        BIGINT wish_id PK
+        BIGINT user_id FK "UK(user, product)"
+        BIGINT product_id FK
+        DATETIME deleted_at
+    }
+    chat_rooms {
+        BIGINT room_id PK
+        BIGINT product_id FK "UK(product, buyer)"
+        BIGINT buyer_id FK
+        BIGINT seller_id FK
+        TEXT last_message
+        INT unread_count_buyer
+        INT unread_count_seller
+        VARCHAR room_status
+    }
+    chat_messages {
+        BIGINT message_id PK
+        BIGINT room_id "논리 참조"
+        BIGINT sender_id "논리 참조"
+        ENUM message_type "TALK · IMAGE · MAP · PAYMENT_* 등 9종"
+        TEXT content
+        VARCHAR image_url
+        DOUBLE latitude
+        DOUBLE longitude
+        BIT is_read
+    }
+    payment_orders {
+        BIGINT payment_order_id PK
+        BIGINT product_id FK "IDX(product, status)"
+        BIGINT room_id FK
+        BIGINT buyer_id FK
+        BIGINT seller_id FK
+        BIGINT amount "합의 금액"
+        VARCHAR status "PENDING · PROCESSING · APPROVED …"
+        DATETIME expires_at "요청 후 24시간"
+        VARCHAR bank_transaction_id
+    }
+    transactions {
+        BIGINT transaction_id PK
+        BIGINT product_id FK,UK
+        BIGINT buyer_id FK
+        BIGINT seller_id FK
+        BIGINT amount
+        VARCHAR payment_method
+        VARCHAR bank_transaction_id UK
+        VARCHAR status
+    }

@@ -1,0 +1,371 @@
+{
+  "id": "ssadagu-architecture",
+  "title": "싸다구 — 구조",
+  "repository": {
+    "url": "https://github.com/AppleTrick/Ssadagu.git",
+    "revision": "c4b1505f116d30ce859768481a88a59e33b188cb"
+  },
+  "grid": {
+    "colStep": 296,
+    "rowStep": 150,
+    "box": [
+      216,
+      76
+    ],
+    "pad": 28
+  },
+  "nodes": [
+    {
+      "id": "user",
+      "label": "사용자",
+      "sub": "웹 · 모바일",
+      "icon": "person",
+      "external": true,
+      "col": 1,
+      "row": 0
+    },
+    {
+      "id": "native",
+      "label": "모바일 앱",
+      "sub": "Expo · WebView 브릿지",
+      "icon": "si:expo",
+      "col": 0,
+      "row": 0,
+      "sources": [
+        {
+          "path": "Ssadagu-Frontend/apps/native/app/index.tsx",
+          "line": 231,
+          "expect": "NEXTJS_URL"
+        }
+      ]
+    },
+    {
+      "id": "web",
+      "label": "웹 앱",
+      "sub": "Next.js 16 · FSD",
+      "icon": "si:nextdotjs",
+      "col": 1,
+      "row": 1,
+      "sources": [
+        {
+          "path": "Ssadagu-Frontend/apps/web/package.json",
+          "line": 21,
+          "expect": "\"next\""
+        },
+        {
+          "path": "Ssadagu-Frontend/apps/web/src/shared/api/endpoints.ts",
+          "line": 37,
+          "expect": "/products/search"
+        }
+      ]
+    },
+    {
+      "id": "back",
+      "label": "API 서버",
+      "sub": "Spring Boot 4 · JPA",
+      "icon": "si:spring",
+      "col": 1,
+      "row": 2,
+      "sources": [
+        {
+          "path": "Ssadagu-Backend/build.gradle",
+          "line": 3,
+          "expect": "org.springframework.boot"
+        },
+        {
+          "path": "Ssadagu-Backend/src/main/java/com/twotwo/ssadagu/domain/product/controller/ProductController.java",
+          "line": 55,
+          "end": 63,
+          "expect": "aiSearchProducts"
+        }
+      ]
+    },
+    {
+      "id": "stomp",
+      "label": "채팅 브로커",
+      "sub": "STOMP · 서버 메모리",
+      "icon": "chat",
+      "col": 0,
+      "row": 2,
+      "sources": [
+        {
+          "path": "Ssadagu-Backend/src/main/java/com/twotwo/ssadagu/global/config/WebSocketConfig.java",
+          "line": 33,
+          "expect": "enableSimpleBroker"
+        },
+        {
+          "path": "Ssadagu-Backend/src/main/java/com/twotwo/ssadagu/global/security/StompAuthInterceptor.java",
+          "line": 27,
+          "expect": "ChannelInterceptor"
+        }
+      ]
+    },
+    {
+      "id": "cache",
+      "label": "검색 필터 캐시",
+      "sub": "메모리 · 1시간",
+      "icon": "layers",
+      "col": 0,
+      "row": 3,
+      "sources": [
+        {
+          "path": "Ssadagu-Backend/src/main/java/com/twotwo/ssadagu/domain/product/service/SearchFilterCache.java",
+          "line": 23,
+          "expect": "LinkedHashMap"
+        }
+      ]
+    },
+    {
+      "id": "mysql",
+      "label": "MySQL",
+      "sub": "FULLTEXT ngram",
+      "icon": "si:mysql",
+      "col": 1,
+      "row": 3,
+      "sources": [
+        {
+          "path": "Ssadagu-Backend/src/main/resources/application.properties",
+          "line": 5,
+          "expect": "com.mysql"
+        },
+        {
+          "path": "Ssadagu-Backend/src/main/java/com/twotwo/ssadagu/domain/product/repository/ProductFullTextSearch.java",
+          "line": 57,
+          "expect": "WITH PARSER ngram"
+        }
+      ]
+    },
+    {
+      "id": "minio",
+      "label": "이미지 저장소",
+      "sub": "MinIO · S3 호환",
+      "icon": "si:minio",
+      "col": 2,
+      "row": 3,
+      "sources": [
+        {
+          "path": "Ssadagu-Backend/src/main/java/com/twotwo/ssadagu/global/config/S3Config.java",
+          "line": 26,
+          "expect": "s3.endpoint"
+        }
+      ]
+    },
+    {
+      "id": "sched",
+      "label": "스케줄러",
+      "sub": "결제 정산 · 재시도",
+      "icon": "clock",
+      "col": 1,
+      "row": 4,
+      "sources": [
+        {
+          "path": "Ssadagu-Backend/src/main/java/com/twotwo/ssadagu/domain/transaction/scheduler/TransactionScheduler.java",
+          "line": 60,
+          "expect": "PT5M"
+        },
+        {
+          "path": "Ssadagu-Backend/src/main/java/com/twotwo/ssadagu/domain/product/service/ProductMetadataRetryScheduler.java",
+          "line": 32,
+          "expect": "PT10M"
+        }
+      ]
+    },
+    {
+      "id": "kakao",
+      "label": "지도 API",
+      "sub": "Kakao Maps",
+      "icon": "si:kakao",
+      "external": true,
+      "col": 3.1,
+      "row": 1,
+      "sources": [
+        {
+          "path": "Ssadagu-Frontend/apps/web/src/shared/ui/MapBase.tsx",
+          "line": 47,
+          "expect": "dapi.kakao.com"
+        }
+      ]
+    },
+    {
+      "id": "groq",
+      "label": "Groq LLM",
+      "sub": "검색 필터 · 메타데이터",
+      "icon": "si:groq",
+      "external": true,
+      "col": 3.1,
+      "row": 2,
+      "sources": [
+        {
+          "path": "Ssadagu-Backend/src/main/resources/application.properties",
+          "line": 37,
+          "expect": "api.groq.com"
+        },
+        {
+          "path": "Ssadagu-Backend/src/main/resources/application.properties",
+          "line": 42,
+          "expect": "AI_PROVIDER:groq"
+        }
+      ]
+    },
+    {
+      "id": "claude",
+      "label": "Claude",
+      "sub": "전환용 LLM",
+      "icon": "si:anthropic",
+      "external": true,
+      "col": 3.1,
+      "row": 3,
+      "sources": [
+        {
+          "path": "Ssadagu-Backend/src/main/resources/application.properties",
+          "line": 44,
+          "expect": "api.anthropic.com"
+        }
+      ]
+    },
+    {
+      "id": "fin",
+      "label": "금융망 API",
+      "sub": "1원 인증 · 이체",
+      "icon": "bank",
+      "external": true,
+      "col": 3.1,
+      "row": 4,
+      "sources": [
+        {
+          "path": "Ssadagu-Backend/src/main/resources/application.properties",
+          "line": 18,
+          "expect": "finopenapi.ssafy.io"
+        },
+        {
+          "path": "Ssadagu-Backend/src/main/java/com/twotwo/ssadagu/domain/transaction/service/TransactionService.java",
+          "line": 175,
+          "expect": "updateTransfer"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "user",
+      "to": "web",
+      "label": "검색",
+      "style": "main"
+    },
+    {
+      "from": "user",
+      "to": "native"
+    },
+    {
+      "from": "native",
+      "to": "web",
+      "label": "웹 화면"
+    },
+    {
+      "from": "web",
+      "to": "back",
+      "label": "REST",
+      "style": "main"
+    },
+    {
+      "from": "back",
+      "to": "groq",
+      "label": "필터 추출",
+      "style": "main"
+    },
+    {
+      "from": "back",
+      "to": "mysql",
+      "label": "조건 검색",
+      "style": "main"
+    },
+    {
+      "from": "web",
+      "to": "kakao",
+      "label": "지도"
+    },
+    {
+      "from": "web",
+      "to": "stomp",
+      "label": "채팅",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "from": "back",
+      "to": "cache",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "from": "back",
+      "to": "minio",
+      "label": "이미지",
+      "fromSide": "right",
+      "toSide": "top"
+    },
+    {
+      "from": "back",
+      "to": "claude",
+      "label": "전환 시",
+      "style": "optional",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "from": "back",
+      "to": "fin",
+      "label": "이체",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "from": "sched",
+      "to": "mysql",
+      "label": "정산"
+    }
+  ],
+  "regions": [
+    {
+      "label": "홈서버 · Docker Compose",
+      "icon": "si:docker",
+      "nodes": [
+        "web",
+        "back",
+        "stomp",
+        "cache",
+        "mysql",
+        "minio",
+        "sched"
+      ]
+    },
+    {
+      "label": "Kakao",
+      "icon": "si:kakao",
+      "nodes": [
+        "kakao"
+      ]
+    },
+    {
+      "label": "Groq",
+      "icon": "si:groq",
+      "nodes": [
+        "groq"
+      ]
+    },
+    {
+      "label": "Anthropic",
+      "icon": "si:anthropic",
+      "nodes": [
+        "claude"
+      ]
+    },
+    {
+      "label": "SSAFY 금융망",
+      "icon": "bank",
+      "nodes": [
+        "fin"
+      ]
+    }
+  ]
+}

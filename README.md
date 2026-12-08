@@ -135,6 +135,35 @@ UNVERIFIED ─────→ VERIFIED ──────→ ACTIVE
 
 ---
 
+## 🏗 아키텍처
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/images/ssadagu-architecture-dark.png">
+  <img src="./docs/assets/images/ssadagu-architecture-light.png" alt="싸다구 아키텍처">
+</picture>
+
+- 파란 선은 AI 검색 요청 흐름입니다. 웹 앱이 API 서버를 부르고, API 서버가 Groq로 검색 조건을 뽑은 뒤 MySQL에서 찾습니다.
+- LLM은 설정(`ai.provider`)으로 Claude로 바꿀 수 있습니다.
+- 채팅 브로커와 검색 필터 캐시는 서버 메모리에 있어서, 서버를 여러 대로 늘리면 공유 저장소로 옮겨야 합니다.
+- 상자마다 코드 근거(파일·줄)를 확인해 그렸습니다. 원본은 [docs/assets/diagrams/architecture.json](./docs/assets/diagrams/architecture.json)입니다.
+
+---
+
+## 🗂 ERD
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/images/ssadagu-erd-dark.png">
+  <img src="./docs/assets/images/ssadagu-erd-light.png" alt="싸다구 ERD">
+</picture>
+
+- 사용자 한 명은 계좌를 하나만 등록할 수 있습니다(`user_accounts.user_id` 유일).
+- 채팅방은 상품과 구매자 쌍마다 하나입니다(`uk_product_buyer`).
+- `payment_orders`는 결제 요청과 이체 진행 상태를, `transactions`는 끝난 거래를 저장합니다. 상품 하나에 완료 거래는 하나입니다.
+- `chat_messages`는 외래 키 없이 방 번호와 보낸 사람 번호만 저장합니다.
+- 엔티티 코드와 `schema.sql`을 기준으로 그렸습니다. 원본은 [docs/assets/diagrams/erd.mmd](./docs/assets/diagrams/erd.mmd)입니다.
+
+---
+
 ## 🧭 주요 기술적 의사결정
 
 | 결정 | 이유 |
